@@ -9,19 +9,24 @@ import UniformTypeIdentifiers
 
 @MainActor
 private enum ProductivityCheck {
+    private static func log(_ message: String) {
+        print(message)
+        fflush(stdout)
+    }
+
     static func run() async {
         var failures: [String] = []
 
         func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
             if !condition() {
                 failures.append(message)
-                print("FAIL: \(message)")
+                log("FAIL: \(message)")
             } else {
-                print("PASS: \(message)")
+                log("PASS: \(message)")
             }
         }
 
-        print("=== MacNoPocketProductivityCheck ===")
+        log("=== MacNoPocketProductivityCheck ===")
 
         let tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("MacNoPocketProductivityCheck-\(UUID().uuidString)", isDirectory: true)
@@ -32,11 +37,12 @@ private enum ProductivityCheck {
         do {
             try FileManager.default.createDirectory(at: fixturesDir, withIntermediateDirectories: true)
         } catch {
-            print("FAIL: Could not create temp fixtures dir: \(error)")
+            log("FAIL: Could not create temp fixtures dir: \(error)")
             exit(1)
         }
 
         // 1. LocalStorageManager 0700 directory permission check
+        log("STEP 1: LocalStorageManager")
         let storage = LocalStorageManager(baseDirectory: storageDir)
         do {
             try storage.ensureDirectory(at: storageDir)
@@ -48,6 +54,7 @@ private enum ProductivityCheck {
         }
 
         // 2. ShelfStore non-destructive reference guarantee
+        log("STEP 2: ShelfStore")
         let sampleA = fixturesDir.appendingPathComponent("sample_a.txt")
         let sampleB = fixturesDir.appendingPathComponent("sample_b.txt")
         try? Data("alpha".utf8).write(to: sampleA)
@@ -69,6 +76,7 @@ private enum ProductivityCheck {
         )
 
         // 3. ClipboardStore opt-in default, privacy filters, and pruning
+        log("STEP 3: ClipboardStore")
         let clipboard = ClipboardStore(storage: storage)
         expect(!clipboard.settings.isRecordingEnabled, "ClipboardStore defaults to opt-in OFF on launch")
         expect(
@@ -111,6 +119,7 @@ private enum ProductivityCheck {
         expect(pruned.count == 3, "ClipboardStore prune keeps 1 pinned + 2 newest unpinned (got \(pruned.count))")
 
         // 4. SnippetStore CRUD, reorder, persistence reload, and placeholder expansion
+        log("STEP 4: SnippetStore")
         let snippets = SnippetStore(storage: storage)
         let s1 = snippets.add(title: "挨拶", body: "お世話になっております。", shortcutKeyword: "hi", category: "仕事")
         let s2 = snippets.add(title: "日付", body: "{{date}} / {{date_jp}} / {{time}} / {{clipboard}}", shortcutKeyword: "dt", category: "記録")
@@ -143,6 +152,7 @@ private enum ProductivityCheck {
         )
 
         // 5. Render synthetic high-contrast PNG for Vision OCR & ImageIO conversion tests
+        log("STEP 5: Render synthetic PNG & Vision OCR")
         let textPNGURL = fixturesDir.appendingPathComponent("ocr_sample.png")
         let sourcePNGCreated = writeTextSamplePNG(text: "Hello MacNoPocket 2026", to: textPNGURL, size: CGSize(width: 680, height: 180))
         expect(sourcePNGCreated, "Created synthetic 680x180 PNG fixture for OCR and conversion tests")
@@ -152,7 +162,7 @@ private enum ProductivityCheck {
         do {
             let recognized = try await OCRService.recognizeText(fromImageURL: textPNGURL)
             let lowered = recognized.lowercased()
-            print("INFO: Vision OCR output = \"\(recognized)\"")
+            log("INFO: Vision OCR output = \"\(recognized)\"")
             expect(
                 lowered.contains("macnopocket") || lowered.contains("2026") || lowered.contains("hello"),
                 "Vision OCR recognized expected text from synthetic PNG"
@@ -162,6 +172,7 @@ private enum ProductivityCheck {
         }
 
         // 6. ImageConverterService (JPEG, TIFF, optional HEIC, resize, non-overwrite _2 suffix)
+        log("STEP 6: ImageConverterService")
         do {
             let jpegResults = try await ImageConverterService.convert(
                 files: [textPNGURL],
@@ -196,10 +207,10 @@ private enum ProductivityCheck {
                 )
                 expect(heicResults.count == 1 && (heicResults.first?.outputSizeBytes ?? 0) > 0, "ImageConverterService produced HEIC")
             } else {
-                print("INFO: HEIC encoding unavailable on this runner; skipped HEIC write assertion.")
+                log("INFO: HEIC encoding unavailable on this runner; skipped HEIC write assertion.")
             }
 
-            print("INFO: WebP ImageIO write supported = \(ImageExportFormat.webp.isSupportedBySystemImageIO)")
+            log("INFO: WebP ImageIO write supported = \(ImageExportFormat.webp.isSupportedBySystemImageIO)")
             let afterPNGData = (try? Data(contentsOf: textPNGURL)) ?? Data()
             expect(afterPNGData == originalPNGData, "ImageConverterService left source PNG bytes completely untouched")
         } catch {
@@ -207,6 +218,7 @@ private enum ProductivityCheck {
         }
 
         // 7. PDFMergerService (2 single-page PDFs + 1 PNG -> 3-page PDF, originals untouched)
+        log("STEP 7: PDFMergerService")
         let pdf1URL = fixturesDir.appendingPathComponent("part1.pdf")
         let pdf2URL = fixturesDir.appendingPathComponent("part2.pdf")
         let mergedURL = fixturesDir.appendingPathComponent("merged_output.pdf")
@@ -237,10 +249,10 @@ private enum ProductivityCheck {
         }
 
         if failures.isEmpty {
-            print("All MacNoPocketProductivityCheck assertions passed.")
+            log("All MacNoPocketProductivityCheck assertions passed.")
             exit(0)
         } else {
-            print("MacNoPocketProductivityCheck failed with \(failures.count) error(s).")
+            log("MacNoPocketProductivityCheck failed with \(failures.count) error(s).")
             exit(1)
         }
     }
