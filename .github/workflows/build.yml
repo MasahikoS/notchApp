@@ -72,15 +72,15 @@ jobs:
                   print(f"#{i:02d} {img_name}: {sym} + {off}")
           PY
 
-      - name: Render Stage 1 UI preview PNGs
+      - name: Render UI preview PNGs (Stage 1 & 2)
         run: |
           swift run -c release MacNoPocketPreviewRenderer ./build/previews
           ls -lh ./build/previews/*.png
 
-      - name: Upload Stage 1 UI preview PNGs
+      - name: Upload UI preview PNGs (Stage 1 & 2)
         uses: actions/upload-artifact@v4
         with:
-          name: stage1-ui-previews
+          name: ui-previews
           path: build/previews/*.png
           retention-days: 7
 

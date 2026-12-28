@@ -2,14 +2,14 @@ import AppKit
 import CoreImage
 import Foundation
 import MacNoPocketCore
+import MacNoPocketProductivity
 import SwiftUI
 
-/// Headless offscreen renderer for Stage 1 UI layout review on macOS CI runners.
+/// Headless offscreen renderer for Stage 1 & Stage 2 UI layout review on macOS CI runners.
 ///
-/// Renders the real `MacNoPocketCore` SwiftUI views (`PocketExpandedShellView`,
-/// `PocketCollapsedView`, `OverlaySilhouetteShape`, `GlassSurfaceView`, `DesignTokens`).
+/// Renders the real `MacNoPocketCore` and `MacNoPocketProductivity` SwiftUI views.
 /// Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
-/// so translucent scenes 1–3 pre-blur the desktop backdrop bitmap with CoreImage
+/// so translucent scenes pre-blur the desktop backdrop bitmap with CoreImage
 /// `CIGaussianBlur` and mask it to the exact silhouette, while scene 4 renders the
 /// real Reduce Transparency opaque charcoal path.
 @MainActor
@@ -23,6 +23,22 @@ private enum PreviewRenderer {
         let outputArg = CommandLine.arguments.dropFirst().first ?? "./build/previews"
         let outputDir = URL(fileURLWithPath: outputArg, isDirectory: true)
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        let fixturesRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacNoPocketPreviewFixtures-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: fixturesRoot) }
+        let sampleFilesDir = fixturesRoot.appendingPathComponent("files", isDirectory: true)
+        try FileManager.default.createDirectory(at: sampleFilesDir, withIntermediateDirectories: true)
+
+        let proposalPDF = sampleFilesDir.appendingPathComponent("企画書_2026.pdf")
+        let screenshotPNG = sampleFilesDir.appendingPathComponent("screenshot_UI.png")
+        let memoTXT = sampleFilesDir.appendingPathComponent("議事録_メモ.txt")
+        let mockupPNG = sampleFilesDir.appendingPathComponent("mockup_header.png")
+
+        try Data(repeating: 0x25, count: 24 * 1024).write(to: proposalPDF)
+        try Data(repeating: 0x89, count: 12 * 1024).write(to: screenshotPNG)
+        try Data(String(repeating: "Macのポケット議事録メモ\n", count: 40).utf8).write(to: memoTXT)
+        try Data(repeating: 0x89, count: 18 * 1024).write(to: mockupPNG)
 
         let preferences = CorePreferences(defaults: UserDefaults(suiteName: "MacNoPocketPreviewRenderer.ephemeral") ?? .standard)
         let smokeIntensity = preferences.glassSmokeIntensity // 0.56 default
@@ -139,7 +155,222 @@ private enum PreviewRenderer {
             to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
         )
 
-        print("All 4 preview PNGs rendered successfully.")
+        // Stage 2 Productivity scenes (05–10) using real SwiftUI module views with ephemeral local storage
+        let notchedGeo = makeNotchedGeometry(canvasSize: expandedCanvasSize)
+        let stage2Scenes: [(filename: String, tab: PocketTab, tool: ProductivityToolTab, badge: String)] = [
+            (
+                "05_stage2_pocket_shelf.png",
+                .pocket,
+                .clipboard,
+                "Stage 2 実装ビュー: ポケット（一時置き場・参照ファイル 3 件 / 背景ボカシは CoreImage 近似）"
+            ),
+            (
+                "06_stage2_tools_clipboard.png",
+                .tools,
+                .clipboard,
+                "Stage 2 実装ビュー: ツール → クリップボード履歴（初期 OFF・サンプル履歴表示 / 背景ボカシは CoreImage 近似）"
+            ),
+            (
+                "07_stage2_tools_snippets.png",
+                .tools,
+                .snippets,
+                "Stage 2 実装ビュー: ツール → 定型文（カテゴリ・短縮キーワード・展開テンプレ / 背景ボカシは CoreImage 近似）"
+            ),
+            (
+                "08_stage2_tools_ocr.png",
+                .tools,
+                .ocr,
+                "Stage 2 実装ビュー: ツール → OCR（Vision オンデバイス認識結果プレビュー / 背景ボカシは CoreImage 近似）"
+            ),
+            (
+                "09_stage2_tools_image_converter.png",
+                .tools,
+                .imageConverter,
+                "Stage 2 実装ビュー: ツール → 画像形式変換（JPEG・品質 85%・リサイズ 1600px / 背景ボカシは CoreImage 近似）"
+            ),
+            (
+                "10_stage2_tools_pdf_merger.png",
+                .tools,
+                .pdfMerger,
+                "Stage 2 実装ビュー: ツール → PDF 結合（3 ファイル・合計 4 ページ / 背景ボカシは CoreImage 近似）"
+            )
+        ]
+
+        for (idx, scene) in stage2Scenes.enumerated() {
+            let sceneState = PocketShellState(geometry: notchedGeo)
+            sceneState.isExpanded = true
+            sceneState.selectedTab = scene.tab
+            sceneState.isPinned = false
+
+            let sceneStorage = LocalStorageManager(
+                baseDirectory: fixturesRoot.appendingPathComponent("storage-\(idx)", isDirectory: true)
+            )
+            let coordinator = makeSampleCoordinator(
+                shellState: sceneState,
+                storage: sceneStorage,
+                proposalPDF: proposalPDF,
+                screenshotPNG: screenshotPNG,
+                memoTXT: memoTXT,
+                mockupPNG: mockupPNG
+            )
+            coordinator.activeToolTab = scene.tool
+
+            let slots = makeStage2Slots(
+                coordinator: coordinator,
+                shellState: sceneState,
+                increaseContrast: false
+            )
+
+            try renderPNG(
+                ExpandedNotchedPreview(
+                    canvasSize: expandedCanvasSize,
+                    sharpBackdrop: notchedBackdropPair.sharp,
+                    blurredBackdrop: notchedBackdropPair.blurred,
+                    smokeIntensity: smokeIntensity,
+                    selectedTab: scene.tab,
+                    isPinned: false,
+                    reduceTransparency: false,
+                    increaseContrast: false,
+                    slots: slots,
+                    customBadgeText: scene.badge
+                ),
+                size: expandedCanvasSize,
+                to: outputDir.appendingPathComponent(scene.filename)
+            )
+        }
+
+        print("All 10 preview PNGs rendered successfully.")
+    }
+
+    private static func makeNotchedGeometry(canvasSize: CGSize) -> NotchDisplayGeometry {
+        let notchWidth: CGFloat = 200
+        let notchHeight: CGFloat = 32
+        let snapshot = ScreenSnapshot(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - notchHeight),
+            safeAreaTop: notchHeight,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
+            auxiliaryTopRightArea: CGRect(x: (canvasSize.width + notchWidth) / 2, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
+            backingScaleFactor: 2.0,
+            isBuiltIn: true,
+            localizedName: "MacBook Pro"
+        )
+        return NotchGeometryProvider.computeGeometry(from: snapshot)
+    }
+
+    private static func makeSampleCoordinator(
+        shellState: PocketShellState,
+        storage: LocalStorageManager,
+        proposalPDF: URL,
+        screenshotPNG: URL,
+        memoTXT: URL,
+        mockupPNG: URL
+    ) -> ProductivityCoordinator {
+        let coordinator = ProductivityCoordinator(
+            shellState: shellState,
+            haptics: HapticsService(isEnabled: false),
+            storage: storage
+        )
+
+        // Shelf (reference-only; add reverse order so proposalPDF appears first)
+        coordinator.shelf.addFiles([memoTXT, screenshotPNG, proposalPDF])
+
+        // Clipboard (keep isRecordingEnabled == false so headless CI never touches NSPasteboard.general)
+        let now = Date()
+        coordinator.clipboard.insertManualEntry(
+            ClipboardEntry(kind: .image, imageFilename: "screenshot_UI.png", createdAt: now.addingTimeInterval(-360), isPinned: false)
+        )
+        coordinator.clipboard.insertManualEntry(
+            ClipboardEntry(kind: .text, textContent: "swift build -c release && ./scripts/build_app.sh", createdAt: now.addingTimeInterval(-180), isPinned: false)
+        )
+        coordinator.clipboard.insertManualEntry(
+            ClipboardEntry(kind: .text, textContent: "お世話になっております。明日の 10:00 より仕様レビューをお願いいたします。", createdAt: now.addingTimeInterval(-60), isPinned: false)
+        )
+        coordinator.clipboard.insertManualEntry(
+            ClipboardEntry(kind: .text, textContent: "https://developer.apple.com/documentation/vision", createdAt: now.addingTimeInterval(-10), isPinned: true)
+        )
+
+        // Snippets
+        coordinator.snippets.add(
+            title: "挨拶メール",
+            body: "お世話になっております。{{date_jp}} の進捗をご共有いたします。",
+            shortcutKeyword: "hi",
+            category: "仕事"
+        )
+        coordinator.snippets.add(
+            title: "議事録テンプレ",
+            body: "# {{date}} 定例ミーティング\n- 議題:\n- 決定事項:",
+            shortcutKeyword: "mtg",
+            category: "記録"
+        )
+        coordinator.snippets.add(
+            title: "リリースビルド",
+            body: "swift build -c release && ./scripts/build_app.sh",
+            shortcutKeyword: "rel",
+            category: "開発"
+        )
+        coordinator.snippets.add(
+            title: "引用スタンプ",
+            body: "[{{datetime}}] {{clipboard}}",
+            shortcutKeyword: "clip",
+            category: "記録"
+        )
+
+        // OCR
+        coordinator.ocr.sourceDescription = "screenshot_UI.png"
+        coordinator.ocr.extractedText = """
+        Macのポケット — Stage 2 プレビュー
+        Vision オンデバイス OCR（日本語 / English）
+        外部送信ゼロで端末内のみでテキストを抽出します。
+        """
+
+        // Image Converter
+        coordinator.imageConverter.addFiles([screenshotPNG, mockupPNG])
+        coordinator.imageConverter.format = .jpeg
+        coordinator.imageConverter.quality = 0.85
+        coordinator.imageConverter.isResizeEnabled = true
+        coordinator.imageConverter.maxDimensionText = "1600"
+
+        // PDF Merger
+        coordinator.pdfMerger.items = [
+            PDFMergeInputItem(url: proposalPDF, displayName: "表紙_企画書.pdf", pageCount: 1, isImage: false),
+            PDFMergeInputItem(url: proposalPDF, displayName: "仕様書_本文.pdf", pageCount: 2, isImage: false),
+            PDFMergeInputItem(url: screenshotPNG, displayName: "screenshot_UI.png", pageCount: 1, isImage: true)
+        ]
+
+        return coordinator
+    }
+
+    private static func makeStage2Slots(
+        coordinator: ProductivityCoordinator,
+        shellState: PocketShellState,
+        increaseContrast: Bool
+    ) -> PocketModuleSlots {
+        PocketModuleSlots(
+            pocketShelfCard: {
+                AnyView(
+                    ShelfCardView(
+                        store: coordinator.shelf,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast,
+                        onSendToOCR: { _ in },
+                        onSendToImageConverter: { _ in },
+                        onSendToPDFMerger: { _ in },
+                        onDropFeedback: {}
+                    )
+                )
+            },
+            toolsTab: {
+                AnyView(
+                    ToolsTabView(
+                        coordinator: coordinator,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast
+                    )
+                )
+            }
+        )
     }
 
     static func renderBitmap<V: View>(
@@ -256,6 +487,8 @@ private struct ExpandedNotchedPreview: View {
     let isPinned: Bool
     let reduceTransparency: Bool
     let increaseContrast: Bool
+    var slots: PocketModuleSlots = PocketModuleSlots()
+    var customBadgeText: String? = nil
 
     var body: some View {
         let notchWidth: CGFloat = 200
@@ -318,6 +551,7 @@ private struct ExpandedNotchedPreview: View {
                 state: state,
                 reduceTransparency: reduceTransparency,
                 increaseContrast: increaseContrast,
+                slots: slots,
                 onSelectTab: { _ in },
                 onTogglePin: {},
                 onOpenSettings: {}
@@ -327,9 +561,11 @@ private struct ExpandedNotchedPreview: View {
             SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
 
             previewBadge(
-                reduceTransparency
-                    ? "実装ビュー描画（Reduce Transparency + Increase Contrast 実コードパス）"
-                    : "実装ビュー描画（スモーク 56% / 背景ボカシは CoreImage 近似・実屈折は実機確認）"
+                customBadgeText ?? (
+                    reduceTransparency
+                        ? "実装ビュー描画（Reduce Transparency + Increase Contrast 実コードパス）"
+                        : "実装ビュー描画（スモーク 56% / 背景ボカシは CoreImage 近似・実屈折は実機確認）"
+                )
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 10)

@@ -80,7 +80,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "MacNoPocketPreviewRenderer",
-            dependencies: ["MacNoPocketCore"],
+            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity"],
             path: "Sources/MacNoPocketPreviewRenderer",
             linkerSettings: [
                 .linkedFramework("AppKit"),
