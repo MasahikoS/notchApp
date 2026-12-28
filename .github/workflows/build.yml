@@ -1,0 +1,74 @@
+name: Build macOS
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-macos-26:
+    name: Build & Check (macOS 26 / Tahoe SDK)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print toolchain & SDK versions
+        run: |
+          sw_vers
+          xcode-select -p
+          swift --version
+          xcrun --show-sdk-version
+
+      - name: Build release targets
+        run: swift build -c release
+
+      - name: Run Core self-checks (no XCTest)
+        run: swift run -c release MacNoPocketCoreCheck
+
+      - name: Build and verify .app bundle
+        run: |
+          chmod +x scripts/build_app.sh
+          ./scripts/build_app.sh
+          test -x build/MacNoPocket.app/Contents/MacOS/MacNoPocket
+          test -f build/MacNoPocket.app/Contents/Info.plist
+
+  build-macos-15:
+    name: Build & Check (macOS 15 / Fallback SDK)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 16.x (macOS 15 SDK) if available
+        run: |
+          echo "Installed Xcode bundles:"
+          ls -d /Applications/Xcode*.app || true
+          XCODE16="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -n "${XCODE16}" ]]; then
+            echo "Selecting ${XCODE16}/Contents/Developer"
+            echo "DEVELOPER_DIR=${XCODE16}/Contents/Developer" >> "${GITHUB_ENV}"
+          else
+            echo "No Xcode_16*.app found; using runner default toolchain."
+          fi
+
+      - name: Print toolchain & SDK versions
+        run: |
+          sw_vers
+          echo "DEVELOPER_DIR=${DEVELOPER_DIR:-<default>}"
+          xcode-select -p
+          swift --version
+          xcrun --show-sdk-version
+
+      - name: Build release targets
+        run: swift build -c release
+
+      - name: Run Core self-checks (no XCTest)
+        run: swift run -c release MacNoPocketCoreCheck
+
+      - name: Build and verify .app bundle
+        run: |
+          chmod +x scripts/build_app.sh
+          ./scripts/build_app.sh
+          test -x build/MacNoPocket.app/Contents/MacOS/MacNoPocket
+          test -f build/MacNoPocket.app/Contents/Info.plist

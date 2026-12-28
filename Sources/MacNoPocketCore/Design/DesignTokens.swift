@@ -1,0 +1,149 @@
+import AppKit
+import SwiftUI
+
+/// Single source of truth for spacing, radii, typography, color accents, and motion.
+/// Strictly follows the 4pt scale and non-solid-black Liquid Glass design rules.
+public enum DesignTokens {
+    // MARK: - 4pt Spacing Scale
+    public static let s4: CGFloat = 4
+    public static let s8: CGFloat = 8
+    public static let s12: CGFloat = 12
+    public static let s16: CGFloat = 16
+    public static let s24: CGFloat = 24
+    public static let s32: CGFloat = 32
+    public static let s48: CGFloat = 48
+
+    // MARK: - Geometry & Concentric Radii
+    public static let expandedOuterRadius: CGFloat = 28
+    public static let collapsedNotchBottomRadius: CGFloat = 16
+    public static let collapsedNotchShoulderRadius: CGFloat = 12
+    public static let expandedNotchShoulderRadius: CGFloat = 22
+    public static let expandedNotchStemMargin: CGFloat = 12
+
+    public static let floatingPillWidth: CGFloat = 196
+    public static let floatingPillHeight: CGFloat = 34
+    public static let floatingPillCornerRadius: CGFloat = 17
+    public static let floatingPillTopOffset: CGFloat = 8
+
+    public static let expandedPanelSize = CGSize(width: 620, height: 276)
+    public static let collapsedNotchWingWidth: CGFloat = 68
+    public static let collapsedNotchMinHeight: CGFloat = 34
+
+    public static let innerCardPadding: CGFloat = 12
+    public static let innerCardMinimumRadius: CGFloat = 12
+    public static let tabBarCornerPadding: CGFloat = 4
+
+    /// Computes a concentric inner radius for macOS 14–15 fallback or programmatic calculations.
+    public static func concentricRadius(
+        outer: CGFloat,
+        inset: CGFloat,
+        minimum: CGFloat = innerCardMinimumRadius
+    ) -> CGFloat {
+        max(minimum, outer - inset)
+    }
+
+    // MARK: - Module Accent Colors (Spec §1.3)
+    public static let shelfMint = Color(red: 0.22, green: 0.84, blue: 0.62)
+    public static let focusAmber = Color(red: 0.96, green: 0.72, blue: 0.25)
+    public static let devBlue = Color(red: 0.38, green: 0.65, blue: 0.98)
+    public static let mediaPurple = Color(red: 0.69, green: 0.50, blue: 0.98)
+    public static let toolsCyan = Color(red: 0.42, green: 0.80, blue: 0.90)
+    public static let errorRed = Color.red
+
+    // MARK: - Translucent Dark-Smoke Glass Tints (Never pitch #000000)
+    public static func clampedSmokeIntensity(_ value: Double) -> Double {
+        min(0.55, max(0.15, value))
+    }
+
+    /// AppKit tint color for NSGlassEffectView (macOS 26+).
+    /// Keeps transparency & refraction visible while protecting >=4.5:1 foreground contrast.
+    public static func glassSmokeNSColor(
+        smokeIntensity: Double,
+        increaseContrast: Bool
+    ) -> NSColor {
+        let base = clampedSmokeIntensity(smokeIntensity)
+        let alpha = min(0.64, max(0.18, base + (increaseContrast ? 0.12 : 0.0)))
+        return NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: alpha)
+    }
+
+    /// SwiftUI smoke overlay for NSVisualEffectView fallback (macOS 14–15).
+    public static func visualEffectTint(
+        smokeIntensity: Double,
+        increaseContrast: Bool
+    ) -> Color {
+        let base = clampedSmokeIntensity(smokeIntensity)
+        let alpha = min(0.62, max(0.18, base * 0.72 + (increaseContrast ? 0.16 : 0.0)))
+        return Color(red: 0.08, green: 0.09, blue: 0.12).opacity(alpha)
+    }
+
+    /// Accessibility fallback when "Reduce Transparency" is enabled: opaque dark charcoal.
+    public static func reduceTransparencyFill(increaseContrast: Bool) -> Color {
+        if increaseContrast {
+            return Color(red: 0.10, green: 0.11, blue: 0.14)
+        }
+        return Color(red: 0.13, green: 0.14, blue: 0.17)
+    }
+
+    /// Inner info card surface (intentionally non-glass to avoid stacking glass layers).
+    public static func innerCardFill(increaseContrast: Bool) -> Color {
+        Color.white.opacity(increaseContrast ? 0.11 : 0.06)
+    }
+
+    public static func innerCardStroke(increaseContrast: Bool) -> Color {
+        Color.white.opacity(increaseContrast ? 0.34 : 0.13)
+    }
+
+    /// Delicate specular glass rim highlight around the outer silhouette.
+    public static func rimGradient(increaseContrast: Bool) -> LinearGradient {
+        let topAlpha = increaseContrast ? 0.52 : 0.30
+        let midAlpha = increaseContrast ? 0.24 : 0.10
+        let bottomAlpha = increaseContrast ? 0.36 : 0.18
+        return LinearGradient(
+            colors: [
+                Color.white.opacity(topAlpha),
+                Color.white.opacity(midAlpha),
+                Color.white.opacity(bottomAlpha)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    public static func rimLineWidth(increaseContrast: Bool) -> CGFloat {
+        increaseContrast ? 1.0 : 0.65
+    }
+
+    // MARK: - Foreground Text Hierarchy
+    public static let primaryText = Color.white.opacity(0.95)
+    public static let secondaryText = Color.white.opacity(0.68)
+    public static let tertiaryText = Color.white.opacity(0.46)
+
+    // MARK: - Typography (Spec §1.3: default 13pt, min 10pt, no UltraLight/Thin/Light)
+    public static let bodyFont = Font.system(size: 13, weight: .regular)
+    public static let bodyLineSpacing: CGFloat = 3 // 13pt + 3pt ≈ 16pt leading
+    public static let titleFont = Font.system(size: 14, weight: .semibold)
+    public static let headlineFont = Font.system(size: 16, weight: .semibold)
+    public static let timerLargeFont = Font.system(size: 32, weight: .bold).monospacedDigit()
+    public static let timerCompactFont = Font.system(size: 12, weight: .semibold).monospacedDigit()
+    public static let captionFont = Font.system(size: 11, weight: .medium)
+    public static let microFont = Font.system(size: 10, weight: .medium)
+
+    // MARK: - Motion (Spec §1.4: 0.18–0.28s subdued spring / ease-out, fade on Reduce Motion)
+    public static func openAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeInOut(duration: 0.15)
+            : .spring(duration: 0.24, bounce: 0.10)
+    }
+
+    public static func closeAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeInOut(duration: 0.14)
+            : .easeOut(duration: 0.20)
+    }
+
+    public static func tabAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeInOut(duration: 0.12)
+            : .easeOut(duration: 0.16)
+    }
+}
