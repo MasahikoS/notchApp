@@ -2,17 +2,6 @@ import AppKit
 import Foundation
 import MacNoPocketCore
 
-private var failures: [String] = []
-
-private func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
-    if !condition() {
-        failures.append(message)
-        print("FAIL: \(message)")
-    } else {
-        print("PASS: \(message)")
-    }
-}
-
 @MainActor
 private final class RecordingHapticPerformer: HapticPerformer {
     var recorded: [NSHapticFeedbackManager.FeedbackPattern] = []
@@ -24,6 +13,17 @@ private final class RecordingHapticPerformer: HapticPerformer {
 
 @MainActor
 private func runChecks() {
+    var failures: [String] = []
+
+    func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
+        if !condition() {
+            failures.append(message)
+            print("FAIL: \(message)")
+        } else {
+            print("PASS: \(message)")
+        }
+    }
+
     print("=== MacNoPocketCoreCheck ===")
 
     // 1. Primary notched built-in display (global coordinates, origin x=0)

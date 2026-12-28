@@ -31,7 +31,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func showWindow() {
         if let existing = window {
             existing.makeKeyAndOrderFront(nil)
-            NSApplication.shared.activate(ignoringOtherApps: true)
+            NSApplication.shared.activate()
             return
         }
 
@@ -60,7 +60,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         window = win
         win.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -144,7 +144,7 @@ private struct CoreSettingsView: View {
             Section("アクセシビリティ状態（システム設定に連動）") {
                 LabeledContent("透明度を下げる") {
                     Text(accessibility.reduceTransparency ? "ON（不透明チャコール）" : "OFF（透過ガラス）")
-                        .foregroundStyle(accessibility.reduceTransparency ? .orange : .secondary)
+                        .foregroundStyle(accessibility.reduceTransparency ? Color.orange : Color.secondary)
                 }
                 LabeledContent("コントラストを上げる") {
                     Text(accessibility.increaseContrast ? "ON（強調境界線）" : "OFF")
