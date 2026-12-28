@@ -43,6 +43,8 @@ let package = Package(
                 .linkedFramework("QuickLook"),
                 .linkedFramework("QuickLookThumbnailing"),
                 .linkedFramework("Vision"),
+                .linkedFramework("CoreML"),
+                .linkedFramework("Metal"),
                 .linkedFramework("PDFKit"),
                 .linkedFramework("ImageIO"),
                 .linkedFramework("CoreGraphics")
@@ -70,7 +72,10 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("PDFKit"),
                 .linkedFramework("ImageIO"),
-                .linkedFramework("CoreGraphics")
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreML"),
+                .linkedFramework("Metal"),
+                .linkedFramework("Vision")
             ]
         ),
         .executableTarget(

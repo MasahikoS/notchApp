@@ -30,6 +30,48 @@ jobs:
       - name: Run Productivity self-checks (Vision / ImageIO / PDFKit)
         run: swift run -c release MacNoPocketProductivityCheck
 
+      - name: Dump ProductivityCheck crash report on failure
+        if: failure()
+        run: |
+          sleep 2
+          python3 - <<'PY'
+          import glob, json, os
+          patterns = [
+              os.path.expanduser("~/Library/Logs/DiagnosticReports/MacNoPocketProductivityCheck*.ips"),
+              "/Library/Logs/DiagnosticReports/MacNoPocketProductivityCheck*.ips",
+          ]
+          files = []
+          for p in patterns:
+              files.extend(glob.glob(p))
+          files.sort(key=os.path.getmtime, reverse=True)
+          if not files:
+              print("No MacNoPocketProductivityCheck .ips crash reports found.")
+              raise SystemExit(0)
+          path = files[0]
+          print(f"=== Crash report: {path} ===")
+          with open(path, "r", encoding="utf-8", errors="replace") as f:
+              text = f.read()
+          lines = text.splitlines()
+          try:
+              payload = json.loads("\n".join(lines[1:]))
+          except Exception:
+              payload = json.loads(text)
+          for key in ("termination", "exception", "asi"):
+              if key in payload:
+                  print(f"{key}: {json.dumps(payload[key], ensure_ascii=False)}")
+          used_images = payload.get("usedImages", [])
+          ft_idx = payload.get("faultingThread", 0)
+          threads = payload.get("threads", [])
+          if 0 <= ft_idx < len(threads):
+              print(f"--- Faulting thread {ft_idx} (top 25 frames) ---")
+              for i, frame in enumerate(threads[ft_idx].get("frames", [])[:25]):
+                  img_idx = frame.get("imageIndex")
+                  img_name = used_images[img_idx].get("name", "?") if isinstance(img_idx, int) and 0 <= img_idx < len(used_images) else "?"
+                  sym = frame.get("symbol", "<no symbol>")
+                  off = frame.get("symbolLocation", frame.get("imageOffset", ""))
+                  print(f"#{i:02d} {img_name}: {sym} + {off}")
+          PY
+
       - name: Render Stage 1 UI preview PNGs
         run: |
           swift run -c release MacNoPocketPreviewRenderer ./build/previews
@@ -83,6 +125,48 @@ jobs:
 
       - name: Run Productivity self-checks (Vision / ImageIO / PDFKit)
         run: swift run -c release MacNoPocketProductivityCheck
+
+      - name: Dump ProductivityCheck crash report on failure
+        if: failure()
+        run: |
+          sleep 2
+          python3 - <<'PY'
+          import glob, json, os
+          patterns = [
+              os.path.expanduser("~/Library/Logs/DiagnosticReports/MacNoPocketProductivityCheck*.ips"),
+              "/Library/Logs/DiagnosticReports/MacNoPocketProductivityCheck*.ips",
+          ]
+          files = []
+          for p in patterns:
+              files.extend(glob.glob(p))
+          files.sort(key=os.path.getmtime, reverse=True)
+          if not files:
+              print("No MacNoPocketProductivityCheck .ips crash reports found.")
+              raise SystemExit(0)
+          path = files[0]
+          print(f"=== Crash report: {path} ===")
+          with open(path, "r", encoding="utf-8", errors="replace") as f:
+              text = f.read()
+          lines = text.splitlines()
+          try:
+              payload = json.loads("\n".join(lines[1:]))
+          except Exception:
+              payload = json.loads(text)
+          for key in ("termination", "exception", "asi"):
+              if key in payload:
+                  print(f"{key}: {json.dumps(payload[key], ensure_ascii=False)}")
+          used_images = payload.get("usedImages", [])
+          ft_idx = payload.get("faultingThread", 0)
+          threads = payload.get("threads", [])
+          if 0 <= ft_idx < len(threads):
+              print(f"--- Faulting thread {ft_idx} (top 25 frames) ---")
+              for i, frame in enumerate(threads[ft_idx].get("frames", [])[:25]):
+                  img_idx = frame.get("imageIndex")
+                  img_name = used_images[img_idx].get("name", "?") if isinstance(img_idx, int) and 0 <= img_idx < len(used_images) else "?"
+                  sym = frame.get("symbol", "<no symbol>")
+                  off = frame.get("symbolLocation", frame.get("imageOffset", ""))
+                  print(f"#{i:02d} {img_name}: {sym} + {off}")
+          PY
 
       - name: Build and verify .app bundle
         run: |

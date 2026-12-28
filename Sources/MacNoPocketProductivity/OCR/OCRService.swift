@@ -1,4 +1,6 @@
+import CoreML
 import Foundation
+import Metal
 import Vision
 
 public enum OCRError: LocalizedError, Sendable {
@@ -23,6 +25,28 @@ public enum OCRError: LocalizedError, Sendable {
 
 /// On-device Japanese/English OCR powered solely by Apple Vision (zero network egress, Spec §2.4).
 public enum OCRService {
+    nonisolated private static func configureComputeDevicesIfNeeded(for request: VNRequest) {
+        let metalDevice = MTLCreateSystemDefaultDevice()
+        let shouldPreferCPU: Bool
+        if let metalDevice {
+            shouldPreferCPU = metalDevice.name.localizedCaseInsensitiveContains("paravirtual")
+        } else {
+            shouldPreferCPU = true
+        }
+        guard shouldPreferCPU else { return }
+
+        if let stageDevices = try? request.supportedComputeStageDevices {
+            for (stage, devices) in stageDevices {
+                if let cpuDevice = devices.first(where: { device in
+                    if case .cpu = device { return true }
+                    return false
+                }) {
+                    request.setComputeDevice(cpuDevice, for: stage)
+                }
+            }
+        }
+    }
+
     nonisolated public static func recognizeText(fromImageURL url: URL) async throws -> String {
         let data = try Data(contentsOf: url)
         return try await recognizeText(fromImageData: data)
@@ -34,6 +58,7 @@ public enum OCRService {
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
             request.recognitionLanguages = ["ja-JP", "en-US"]
+            configureComputeDevicesIfNeeded(for: request)
 
             let handler = VNImageRequestHandler(data: data, options: [:])
             do {
