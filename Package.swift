@@ -41,6 +41,15 @@ let package = Package(
             name: "MacNoPocketCoreCheck",
             dependencies: ["MacNoPocketCore"],
             path: "Sources/MacNoPocketCoreCheck"
+        ),
+        .executableTarget(
+            name: "MacNoPocketPreviewRenderer",
+            dependencies: ["MacNoPocketCore"],
+            path: "Sources/MacNoPocketPreviewRenderer",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI")
+            ]
         )
     ]
 )

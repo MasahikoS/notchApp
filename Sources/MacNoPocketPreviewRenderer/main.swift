@@ -1,0 +1,751 @@
+import AppKit
+import Foundation
+import MacNoPocketCore
+import SwiftUI
+
+/// Headless offscreen renderer for Stage 1 UI layout review on macOS CI runners.
+///
+/// Renders the real `MacNoPocketCore` SwiftUI views (`PocketExpandedShellView`,
+/// `PocketCollapsedView`, `OverlaySilhouetteShape`, `GlassSurfaceView`, `DesignTokens`).
+/// Note: Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
+/// so translucent scenes 1–3 simulate the blurred wallpaper/window backdrop under the
+/// exact silhouette mask, while scene 4 renders the real Reduce Transparency opaque path.
+@MainActor
+private enum PreviewRenderer {
+    static func run() throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        let outputArg = CommandLine.arguments.dropFirst().first ?? "./build/previews"
+        let outputDir = URL(fileURLWithPath: outputArg, isDirectory: true)
+        try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        let preferences = CorePreferences(defaults: UserDefaults(suiteName: "MacNoPocketPreviewRenderer.ephemeral") ?? .standard)
+        preferences.glassSmokeIntensity = 0.34
+        preferences.preferClearGlassOnTahoe = false
+
+        print("=== MacNoPocketPreviewRenderer ===")
+        print("Output directory: \(outputDir.path)")
+
+        // Scene 1: Expanded notched panel (.pocket 3-column overview) over dark editor + white browser
+        let notchedExpandedSize = CGSize(width: 900, height: 470)
+        try renderPNG(
+            ExpandedNotchedPreview(
+                canvasSize: notchedExpandedSize,
+                smokeIntensity: preferences.glassSmokeIntensity,
+                selectedTab: .pocket,
+                isPinned: false,
+                reduceTransparency: false,
+                increaseContrast: false
+            ),
+            size: notchedExpandedSize,
+            to: outputDir.appendingPathComponent("01_expanded_notched_pocket.png")
+        )
+
+        // Scene 2: Resting states side-by-side comparison (notched bar vs non-notched floating pill)
+        let comparisonSize = CGSize(width: 1080, height: 360)
+        try renderPNG(
+            RestingComparisonPreview(
+                smokeIntensity: preferences.glassSmokeIntensity
+            ),
+            size: comparisonSize,
+            to: outputDir.appendingPathComponent("02_resting_comparison.png")
+        )
+
+        // Scene 3: Expanded floating pill (non-notched display, 8pt below menu bar, .tools empty state, pinned)
+        let floatingSize = CGSize(width: 900, height: 470)
+        try renderPNG(
+            ExpandedFloatingPillPreview(
+                canvasSize: floatingSize,
+                smokeIntensity: preferences.glassSmokeIntensity,
+                selectedTab: .tools,
+                isPinned: true
+            ),
+            size: floatingSize,
+            to: outputDir.appendingPathComponent("03_expanded_floating_pill_tools.png")
+        )
+
+        // Scene 4: Real GlassSurfaceView Reduce Transparency + Increase Contrast opaque fallback
+        try renderPNG(
+            ExpandedNotchedPreview(
+                canvasSize: notchedExpandedSize,
+                smokeIntensity: preferences.glassSmokeIntensity,
+                selectedTab: .pocket,
+                isPinned: false,
+                reduceTransparency: true,
+                increaseContrast: true
+            ),
+            size: notchedExpandedSize,
+            to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
+        )
+
+        print("All 4 preview PNGs rendered successfully.")
+    }
+
+    static func renderPNG<V: View>(
+        _ view: V,
+        size: CGSize,
+        scale: CGFloat = 2.0,
+        to url: URL
+    ) throws {
+        let root = view
+            .frame(width: size.width, height: size.height)
+            .preferredColorScheme(.dark)
+
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.wantsLayer = true
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = hosting
+        window.setContentSize(size)
+        window.layoutIfNeeded()
+        hosting.layoutSubtreeIfNeeded()
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        hosting.layoutSubtreeIfNeeded()
+
+        let pixelsWide = max(1, Int((size.width * scale).rounded()))
+        let pixelsHigh = max(1, Int((size.height * scale).rounded()))
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelsWide,
+            pixelsHigh: pixelsHigh,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            throw NSError(domain: "MacNoPocketPreviewRenderer", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to allocate NSBitmapImageRep"
+            ])
+        }
+        rep.size = size
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+
+        guard let png = rep.representation(using: .png, properties: [:]), !png.isEmpty else {
+            throw NSError(domain: "MacNoPocketPreviewRenderer", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to encode PNG for \(url.lastPathComponent)"
+            ])
+        }
+
+        try png.write(to: url)
+        print("WROTE: \(url.lastPathComponent) (\(pixelsWide)x\(pixelsHigh)px, \(png.count) bytes)")
+    }
+}
+
+// MARK: - Scene 1 & 4: Expanded Notched Display
+
+private struct ExpandedNotchedPreview: View {
+    let canvasSize: CGSize
+    let smokeIntensity: Double
+    let selectedTab: PocketTab
+    let isPinned: Bool
+    let reduceTransparency: Bool
+    let increaseContrast: Bool
+
+    var body: some View {
+        let notchWidth: CGFloat = 200
+        let notchHeight: CGFloat = 32
+        let snapshot = ScreenSnapshot(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - notchHeight),
+            safeAreaTop: notchHeight,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
+            auxiliaryTopRightArea: CGRect(x: (canvasSize.width + notchWidth) / 2, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
+            backingScaleFactor: 2.0,
+            isBuiltIn: true,
+            localizedName: "MacBook Pro"
+        )
+        let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
+        let panelSize = geometry.expandedPanelFrame().size
+        let state = PocketShellState(geometry: geometry)
+        state.isExpanded = true
+        state.selectedTab = selectedTab
+        state.isPinned = isPinned
+
+        let silhouette = OverlaySilhouetteShape(
+            isNotched: true,
+            isExpanded: true,
+            notchWidth: notchWidth,
+            notchHeight: notchHeight,
+            shoulderRadius: DesignTokens.expandedNotchShoulderRadius,
+            bottomCornerRadius: DesignTokens.expandedOuterRadius
+        )
+
+        return ZStack(alignment: .top) {
+            SimulatedDesktopBackdrop(
+                size: canvasSize,
+                menuBarHeight: notchHeight,
+                showSplitWindows: true,
+                warmWallpaper: false
+            )
+
+            if reduceTransparency {
+                GlassSurfaceView(
+                    silhouette: silhouette,
+                    nativeCornerRadius: DesignTokens.expandedOuterRadius,
+                    smokeIntensity: smokeIntensity,
+                    preferClearGlassOnTahoe: false,
+                    reduceTransparency: true,
+                    increaseContrast: increaseContrast
+                )
+                .frame(width: panelSize.width, height: panelSize.height)
+            } else {
+                SimulatedGlassPanelBackdrop(
+                    canvasSize: canvasSize,
+                    panelSize: panelSize,
+                    panelTopOffset: 0,
+                    menuBarHeight: notchHeight,
+                    showSplitWindows: true,
+                    warmWallpaper: false,
+                    silhouette: silhouette,
+                    smokeIntensity: smokeIntensity,
+                    increaseContrast: increaseContrast
+                )
+            }
+
+            PocketExpandedShellView(
+                state: state,
+                reduceTransparency: reduceTransparency,
+                increaseContrast: increaseContrast,
+                onSelectTab: { _ in },
+                onTogglePin: {},
+                onOpenSettings: {}
+            )
+            .frame(width: panelSize.width, height: panelSize.height)
+
+            // Simulated physical camera notch bezel cutout on top edge
+            SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
+
+            // Subtle caption badge at bottom edge
+            previewBadge(
+                reduceTransparency
+                    ? "実装ビュー描画（Reduce Transparency + Increase Contrast 実コードパス）"
+                    : "実装ビュー描画（背景ボカシはヘッドレス CI 用シミュレーション / NSGlassEffectView 実屈折は実機確認）"
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, 10)
+        }
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .clipped()
+    }
+}
+
+// MARK: - Scene 2: Resting States Comparison
+
+private struct RestingComparisonPreview: View {
+    let smokeIntensity: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Macのポケット — 閉状態（Resting States）実装ビュー比較")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
+                Spacer()
+                Text("SwiftUI 実装コンポーネント描画（@2x / 背景ボカシはシミュレーション）")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.60))
+            }
+
+            HStack(spacing: 24) {
+                notchedCard
+                floatingPillCard
+            }
+        }
+        .padding(24)
+        .frame(width: 1080, height: 360)
+        .background(Color(red: 0.10, green: 0.11, blue: 0.14))
+    }
+
+    private var notchedCard: some View {
+        let screenSize = CGSize(width: 504, height: 248)
+        let notchWidth: CGFloat = 176
+        let notchHeight: CGFloat = 30
+        let snapshot = ScreenSnapshot(
+            displayID: 1,
+            frame: CGRect(x: 0, y: 0, width: screenSize.width, height: screenSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: screenSize.width, height: screenSize.height - notchHeight),
+            safeAreaTop: notchHeight,
+            auxiliaryTopLeftArea: CGRect(x: 0, y: screenSize.height - notchHeight, width: (screenSize.width - notchWidth) / 2, height: notchHeight),
+            auxiliaryTopRightArea: CGRect(x: (screenSize.width + notchWidth) / 2, y: screenSize.height - notchHeight, width: (screenSize.width - notchWidth) / 2, height: notchHeight),
+            backingScaleFactor: 2.0,
+            isBuiltIn: true,
+            localizedName: "MacBook Pro"
+        )
+        let geo = NotchGeometryProvider.computeGeometry(from: snapshot)
+        let panelSize = geo.collapsedPanelFrame().size
+        let silhouette = OverlaySilhouetteShape(
+            isNotched: true,
+            isExpanded: false,
+            notchWidth: notchWidth,
+            notchHeight: notchHeight,
+            shoulderRadius: DesignTokens.collapsedNotchShoulderRadius,
+            bottomCornerRadius: DesignTokens.collapsedNotchBottomRadius
+        )
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("ノッチあり（MacBook 内蔵ディスプレイ）")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.88))
+
+            ZStack(alignment: .top) {
+                SimulatedDesktopBackdrop(
+                    size: screenSize,
+                    menuBarHeight: notchHeight,
+                    showSplitWindows: false,
+                    warmWallpaper: true
+                )
+
+                SimulatedGlassPanelBackdrop(
+                    canvasSize: screenSize,
+                    panelSize: panelSize,
+                    panelTopOffset: 0,
+                    menuBarHeight: notchHeight,
+                    showSplitWindows: false,
+                    warmWallpaper: true,
+                    silhouette: silhouette,
+                    smokeIntensity: smokeIntensity,
+                    increaseContrast: false
+                )
+
+                PocketCollapsedView(geometry: geo, onTap: {})
+                    .frame(width: panelSize.width, height: panelSize.height)
+
+                SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
+            }
+            .frame(width: screenSize.width, height: screenSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            )
+        }
+    }
+
+    private var floatingPillCard: some View {
+        let screenSize = CGSize(width: 504, height: 248)
+        let menuBarHeight: CGFloat = 24
+        let snapshot = ScreenSnapshot(
+            displayID: 2,
+            frame: CGRect(x: 0, y: 0, width: screenSize.width, height: screenSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: screenSize.width, height: screenSize.height - menuBarHeight),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            backingScaleFactor: 2.0,
+            isBuiltIn: false,
+            localizedName: "External Display"
+        )
+        let geo = NotchGeometryProvider.computeGeometry(from: snapshot)
+        let panelSize = geo.collapsedPanelFrame().size
+        let topOffset = menuBarHeight + DesignTokens.floatingPillTopOffset
+        let silhouette = OverlaySilhouetteShape(
+            isNotched: false,
+            isExpanded: false,
+            notchWidth: 0,
+            notchHeight: 0,
+            shoulderRadius: 0,
+            bottomCornerRadius: DesignTokens.floatingPillCornerRadius
+        )
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("ノッチなし（外部ディスプレイ・メニューバー下 8pt 浮遊ピル）")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.88))
+
+            ZStack(alignment: .top) {
+                SimulatedDesktopBackdrop(
+                    size: screenSize,
+                    menuBarHeight: menuBarHeight,
+                    showSplitWindows: false,
+                    warmWallpaper: true
+                )
+
+                SimulatedGlassPanelBackdrop(
+                    canvasSize: screenSize,
+                    panelSize: panelSize,
+                    panelTopOffset: topOffset,
+                    menuBarHeight: menuBarHeight,
+                    showSplitWindows: false,
+                    warmWallpaper: true,
+                    silhouette: silhouette,
+                    smokeIntensity: smokeIntensity,
+                    increaseContrast: false
+                )
+
+                PocketCollapsedView(geometry: geo, onTap: {})
+                    .frame(width: panelSize.width, height: panelSize.height)
+                    .padding(.top, topOffset)
+            }
+            .frame(width: screenSize.width, height: screenSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            )
+        }
+    }
+}
+
+// MARK: - Scene 3: Expanded Floating Pill (.tools Empty + Pinned)
+
+private struct ExpandedFloatingPillPreview: View {
+    let canvasSize: CGSize
+    let smokeIntensity: Double
+    let selectedTab: PocketTab
+    let isPinned: Bool
+
+    var body: some View {
+        let menuBarHeight: CGFloat = 24
+        let snapshot = ScreenSnapshot(
+            displayID: 2,
+            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - menuBarHeight),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            backingScaleFactor: 2.0,
+            isBuiltIn: false,
+            localizedName: "External Display"
+        )
+        let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
+        let panelSize = geometry.expandedPanelFrame().size
+        let topOffset = menuBarHeight + DesignTokens.floatingPillTopOffset
+        let state = PocketShellState(geometry: geometry)
+        state.isExpanded = true
+        state.selectedTab = selectedTab
+        state.isPinned = isPinned
+
+        let silhouette = OverlaySilhouetteShape(
+            isNotched: false,
+            isExpanded: true,
+            notchWidth: 0,
+            notchHeight: 0,
+            shoulderRadius: 0,
+            bottomCornerRadius: DesignTokens.expandedOuterRadius
+        )
+
+        return ZStack(alignment: .top) {
+            SimulatedDesktopBackdrop(
+                size: canvasSize,
+                menuBarHeight: menuBarHeight,
+                showSplitWindows: true,
+                warmWallpaper: false
+            )
+
+            SimulatedGlassPanelBackdrop(
+                canvasSize: canvasSize,
+                panelSize: panelSize,
+                panelTopOffset: topOffset,
+                menuBarHeight: menuBarHeight,
+                showSplitWindows: true,
+                warmWallpaper: false,
+                silhouette: silhouette,
+                smokeIntensity: smokeIntensity,
+                increaseContrast: false
+            )
+
+            PocketExpandedShellView(
+                state: state,
+                reduceTransparency: false,
+                increaseContrast: false,
+                onSelectTab: { _ in },
+                onTogglePin: {},
+                onOpenSettings: {}
+            )
+            .frame(width: panelSize.width, height: panelSize.height)
+            .padding(.top, topOffset)
+
+            previewBadge("外部ディスプレイ浮遊展開・ツールタブ（Empty 状態）・ピン留め ON（背景ボカシはシミュレーション）")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 10)
+        }
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .clipped()
+    }
+}
+
+// MARK: - Simulated Backdrop & Glass Layer Helpers
+
+private struct SimulatedGlassPanelBackdrop: View {
+    let canvasSize: CGSize
+    let panelSize: CGSize
+    let panelTopOffset: CGFloat
+    let menuBarHeight: CGFloat
+    let showSplitWindows: Bool
+    let warmWallpaper: Bool
+    let silhouette: OverlaySilhouetteShape
+    let smokeIntensity: Double
+    let increaseContrast: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            SimulatedDesktopBackdrop(
+                size: canvasSize,
+                menuBarHeight: menuBarHeight,
+                showSplitWindows: showSplitWindows,
+                warmWallpaper: warmWallpaper
+            )
+            .blur(radius: 18)
+            .overlay(
+                DesignTokens.visualEffectTint(
+                    smokeIntensity: smokeIntensity,
+                    increaseContrast: increaseContrast
+                )
+            )
+            .mask(alignment: .top) {
+                silhouette
+                    .frame(width: panelSize.width, height: panelSize.height)
+                    .padding(.top, panelTopOffset)
+            }
+
+            silhouette
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.02),
+                            Color.clear
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+                .frame(width: panelSize.width, height: panelSize.height)
+                .padding(.top, panelTopOffset)
+
+            silhouette
+                .stroke(
+                    DesignTokens.rimGradient(increaseContrast: increaseContrast),
+                    lineWidth: DesignTokens.rimLineWidth(increaseContrast: increaseContrast)
+                )
+                .frame(width: panelSize.width, height: panelSize.height)
+                .padding(.top, panelTopOffset)
+        }
+        .frame(width: canvasSize.width, height: canvasSize.height)
+    }
+}
+
+private struct SimulatedHardwareNotchCutout: View {
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 10,
+            bottomTrailingRadius: 10,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+        .fill(Color.black)
+        .frame(width: width, height: height)
+        .overlay(
+            Circle()
+                .fill(Color(red: 0.14, green: 0.18, blue: 0.25))
+                .frame(width: 7, height: 7)
+        )
+    }
+}
+
+private struct SimulatedDesktopBackdrop: View {
+    let size: CGSize
+    let menuBarHeight: CGFloat
+    let showSplitWindows: Bool
+    let warmWallpaper: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if warmWallpaper {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.27, green: 0.42, blue: 0.72),
+                        Color(red: 0.64, green: 0.56, blue: 0.74),
+                        Color(red: 0.91, green: 0.73, blue: 0.56)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.20, green: 0.34, blue: 0.66),
+                        Color(red: 0.38, green: 0.52, blue: 0.78),
+                        Color(red: 0.58, green: 0.62, blue: 0.80)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            if showSplitWindows {
+                splitWindows
+                    .padding(.top, menuBarHeight + 56)
+                    .padding(.horizontal, 48)
+            } else {
+                singleBrowserWindow
+                    .padding(.top, menuBarHeight + 66)
+                    .padding(.horizontal, 44)
+            }
+
+            // Simulated macOS menu bar
+            HStack(spacing: 14) {
+                Text("Finder")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("File")
+                Text("Edit")
+                Text("View")
+                Text("Go")
+                Text("Window")
+                Spacer()
+                Image(systemName: "wifi")
+                Image(systemName: "battery.100")
+                Text("09:41")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.92))
+            .padding(.horizontal, 14)
+            .frame(height: menuBarHeight)
+            .background(Color.black.opacity(0.18))
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private var splitWindows: some View {
+        HStack(spacing: 18) {
+            // Left: Dark code editor
+            VStack(alignment: .leading, spacing: 0) {
+                windowTitleBar(dark: true)
+                VStack(alignment: .leading, spacing: 7) {
+                    codeLine("import SwiftUI", color: .pink.opacity(0.88))
+                    codeLine("import AppKit", color: .pink.opacity(0.88))
+                    codeLine("struct GlassSurfaceView: View {", color: .cyan.opacity(0.85))
+                    codeLine("    let silhouette: OverlaySilhouetteShape", color: .white.opacity(0.80))
+                    codeLine("    let smokeIntensity: Double = 0.34", color: .orange.opacity(0.85))
+                    codeLine("    var body: some View {", color: .green.opacity(0.82))
+                    codeLine("        NSGlassEffectView()", color: .yellow.opacity(0.85))
+                    codeLine("            .clipShape(silhouette)", color: .white.opacity(0.75))
+                    codeLine("    }", color: .white.opacity(0.75))
+                    codeLine("}", color: .cyan.opacity(0.85))
+                    codeLine("// Liquid Glass translucency check", color: .gray.opacity(0.80))
+                    codeLine("let contrastTarget = 4.5", color: .purple.opacity(0.82))
+                }
+                .padding(16)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 0.11, green: 0.12, blue: 0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.28), radius: 14, y: 8)
+
+            // Right: Bright white browser window
+            VStack(alignment: .leading, spacing: 0) {
+                windowTitleBar(dark: false)
+                VStack(alignment: .leading, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(Color(red: 0.88, green: 0.90, blue: 0.94))
+                        .frame(width: 170, height: 14)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(red: 0.92, green: 0.93, blue: 0.96))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 10)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(red: 0.92, green: 0.93, blue: 0.96))
+                        .frame(width: 240, height: 10)
+                    Text("White browser backdrop test — legibility check")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(red: 0.22, green: 0.25, blue: 0.30))
+                        .padding(.top, 4)
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(red: 0.94, green: 0.96, blue: 0.99))
+                        .frame(height: 130)
+                }
+                .padding(18)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 8)
+        }
+    }
+
+    private var singleBrowserWindow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            windowTitleBar(dark: false)
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(red: 0.86, green: 0.89, blue: 0.94))
+                    .frame(width: 180, height: 12)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(red: 0.91, green: 0.93, blue: 0.96))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 10)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(red: 0.91, green: 0.93, blue: 0.96))
+                    .frame(width: 260, height: 10)
+            }
+            .padding(16)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .shadow(color: .black.opacity(0.16), radius: 10, y: 6)
+    }
+
+    private func windowTitleBar(dark: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Color(red: 1.0, green: 0.37, blue: 0.34)).frame(width: 9, height: 9)
+            Circle().fill(Color(red: 1.0, green: 0.74, blue: 0.18)).frame(width: 9, height: 9)
+            Circle().fill(Color(red: 0.15, green: 0.79, blue: 0.25)).frame(width: 9, height: 9)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 26)
+        .background(dark ? Color.white.opacity(0.05) : Color(red: 0.94, green: 0.95, blue: 0.97))
+    }
+
+    private func codeLine(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .foregroundStyle(color)
+            .lineLimit(1)
+    }
+}
+
+private func previewBadge(_ text: String) -> some View {
+    Text(text)
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(Color.white.opacity(0.84))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.black.opacity(0.55)))
+}
+
+MainActor.assumeIsolated {
+    do {
+        try PreviewRenderer.run()
+        exit(0)
+    } catch {
+        fputs("ERROR: \(error)\n", stderr)
+        exit(1)
+    }
+}
