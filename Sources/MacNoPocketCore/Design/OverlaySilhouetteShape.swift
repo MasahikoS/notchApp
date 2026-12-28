@@ -211,10 +211,11 @@ public struct ConcentricCardModifier: ViewModifier {
                 )
                 .overlay(
                     cardShape
-                        .strokeBorder(
+                        .stroke(
                             DesignTokens.innerCardStroke(increaseContrast: increaseContrast),
-                            lineWidth: increaseContrast ? 1.0 : 0.65
+                            lineWidth: (increaseContrast ? 1.0 : 0.65) * 2
                         )
+                        .clipShape(cardShape)
                 )
         } else {
             fallbackStyled(content: content, radius: fallbackRadius)

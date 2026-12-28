@@ -10,7 +10,7 @@ public final class AccessibilityMonitor {
     public private(set) var increaseContrast: Bool
     public private(set) var reduceMotion: Bool
 
-    nonisolated(unsafe) private var observer: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var observer: NSObjectProtocol?
 
     public init() {
         self.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency

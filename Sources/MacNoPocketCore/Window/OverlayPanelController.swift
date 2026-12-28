@@ -438,10 +438,19 @@ public final class OverlayPanelController {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            return MainActor.assumeIsolated {
-                guard let self, self.shellState.isExpanded else { return event }
-                return self.handleKeyDown(event) ? nil : event
+            guard let self else { return event }
+            let keyCode = event.keyCode
+            let hasCommand = event.modifierFlags.contains(.command)
+            let chars = event.charactersIgnoringModifiers
+            let handled = MainActor.assumeIsolated {
+                guard self.shellState.isExpanded else { return false }
+                return self.handleKeyDown(
+                    keyCode: keyCode,
+                    hasCommand: hasCommand,
+                    charactersIgnoringModifiers: chars
+                )
             }
+            return handled ? nil : event
         }
     }
 
@@ -456,9 +465,13 @@ public final class OverlayPanelController {
         }
     }
 
-    private func handleKeyDown(_ event: NSEvent) -> Bool {
+    private func handleKeyDown(
+        keyCode: UInt16,
+        hasCommand: Bool,
+        charactersIgnoringModifiers: String?
+    ) -> Bool {
         // Esc always collapses (even when a control has focus).
-        if event.keyCode == 53 {
+        if keyCode == 53 {
             collapse(reason: .escape, force: true)
             return true
         }
@@ -468,8 +481,8 @@ public final class OverlayPanelController {
         }
 
         // Command+1..5 switches tabs.
-        if event.modifierFlags.contains(.command),
-           let chars = event.charactersIgnoringModifiers,
+        if hasCommand,
+           let chars = charactersIgnoringModifiers,
            let digit = Int(chars),
            (1...5).contains(digit) {
             withAnimation(DesignTokens.tabAnimation(reduceMotion: accessibility.reduceMotion)) {
@@ -480,13 +493,13 @@ public final class OverlayPanelController {
         }
 
         // Left / Right arrows cycle tabs when not typing.
-        if event.keyCode == 123 { // Left arrow
+        if keyCode == 123 { // Left arrow
             withAnimation(DesignTokens.tabAnimation(reduceMotion: accessibility.reduceMotion)) {
                 shellState.selectPreviousTab()
             }
             return true
         }
-        if event.keyCode == 124 { // Right arrow
+        if keyCode == 124 { // Right arrow
             withAnimation(DesignTokens.tabAnimation(reduceMotion: accessibility.reduceMotion)) {
                 shellState.selectNextTab()
             }
