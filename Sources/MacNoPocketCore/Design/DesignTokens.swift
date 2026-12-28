@@ -26,8 +26,8 @@ public enum DesignTokens {
     public static let floatingPillTopOffset: CGFloat = 8
 
     public static let expandedPanelSize = CGSize(width: 620, height: 276)
-    public static let collapsedNotchWingWidth: CGFloat = 68
-    public static let collapsedNotchMinHeight: CGFloat = 34
+    public static let collapsedNotchWingWidth: CGFloat = 62
+    public static let collapsedNotchMinHeight: CGFloat = 36
 
     public static let innerCardPadding: CGFloat = 12
     public static let innerCardMinimumRadius: CGFloat = 12
@@ -52,7 +52,7 @@ public enum DesignTokens {
 
     // MARK: - Translucent Dark-Smoke Glass Tints (Never pitch #000000)
     public static func clampedSmokeIntensity(_ value: Double) -> Double {
-        min(0.55, max(0.15, value))
+        min(0.75, max(0.25, value))
     }
 
     /// AppKit tint color for NSGlassEffectView (macOS 26+).
@@ -62,7 +62,7 @@ public enum DesignTokens {
         increaseContrast: Bool
     ) -> NSColor {
         let base = clampedSmokeIntensity(smokeIntensity)
-        let alpha = min(0.64, max(0.18, base + (increaseContrast ? 0.12 : 0.0)))
+        let alpha = min(0.76, max(0.26, base + (increaseContrast ? 0.12 : 0.0)))
         return NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: alpha)
     }
 
@@ -72,7 +72,7 @@ public enum DesignTokens {
         increaseContrast: Bool
     ) -> Color {
         let base = clampedSmokeIntensity(smokeIntensity)
-        let alpha = min(0.62, max(0.18, base * 0.72 + (increaseContrast ? 0.16 : 0.0)))
+        let alpha = min(0.76, max(0.30, base * 0.94 + (increaseContrast ? 0.14 : 0.0)))
         return Color(red: 0.08, green: 0.09, blue: 0.12).opacity(alpha)
     }
 
@@ -115,8 +115,8 @@ public enum DesignTokens {
 
     // MARK: - Foreground Text Hierarchy
     public static let primaryText = Color.white.opacity(0.95)
-    public static let secondaryText = Color.white.opacity(0.68)
-    public static let tertiaryText = Color.white.opacity(0.46)
+    public static let secondaryText = Color.white.opacity(0.76)
+    public static let tertiaryText = Color.white.opacity(0.56)
 
     // MARK: - Typography (Spec §1.3: default 13pt, min 10pt, no UltraLight/Thin/Light)
     public static let bodyFont = Font.system(size: 13, weight: .regular)

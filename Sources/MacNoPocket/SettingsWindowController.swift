@@ -86,7 +86,7 @@ private struct CoreSettingsView: View {
                             .font(.body.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $preferences.glassSmokeIntensity, in: 0.15...0.55, step: 0.01)
+                    Slider(value: $preferences.glassSmokeIntensity, in: 0.25...0.75, step: 0.01)
                 }
 
                 Toggle("macOS 26 Tahoe で Clear ガラスを優先", isOn: $preferences.preferClearGlassOnTahoe)

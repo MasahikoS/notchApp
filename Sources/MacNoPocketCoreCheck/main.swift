@@ -122,8 +122,8 @@ private func runChecks() {
     expect(DesignTokens.concentricRadius(outer: 16, inset: 12) == 12, "Concentric radius clamps to minimum 12")
 
     // 7. Non-solid-black tint guard
-    let smoke = DesignTokens.glassSmokeNSColor(smokeIntensity: 0.34, increaseContrast: false)
-    expect(smoke.alphaComponent > 0.15 && smoke.alphaComponent < 0.70, "Smoke tint stays translucent (alpha=\(smoke.alphaComponent))")
+    let smoke = DesignTokens.glassSmokeNSColor(smokeIntensity: 0.56, increaseContrast: false)
+    expect(smoke.alphaComponent > 0.25 && smoke.alphaComponent < 0.78, "Smoke tint stays translucent (alpha=\(smoke.alphaComponent))")
 
     // 8. OverlaySilhouetteShape non-empty CGPath
     let collapsedShape = OverlaySilhouetteShape(

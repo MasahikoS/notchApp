@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import Foundation
 import MacNoPocketCore
 import SwiftUI
@@ -7,11 +8,14 @@ import SwiftUI
 ///
 /// Renders the real `MacNoPocketCore` SwiftUI views (`PocketExpandedShellView`,
 /// `PocketCollapsedView`, `OverlaySilhouetteShape`, `GlassSurfaceView`, `DesignTokens`).
-/// Note: Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
-/// so translucent scenes 1–3 simulate the blurred wallpaper/window backdrop under the
-/// exact silhouette mask, while scene 4 renders the real Reduce Transparency opaque path.
+/// Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
+/// so translucent scenes 1–3 pre-blur the desktop backdrop bitmap with CoreImage
+/// `CIGaussianBlur` and mask it to the exact silhouette, while scene 4 renders the
+/// real Reduce Transparency opaque charcoal path.
 @MainActor
 private enum PreviewRenderer {
+    private static let ciContext = CIContext(options: nil)
+
     static func run() throws {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -21,73 +25,128 @@ private enum PreviewRenderer {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
         let preferences = CorePreferences(defaults: UserDefaults(suiteName: "MacNoPocketPreviewRenderer.ephemeral") ?? .standard)
-        preferences.glassSmokeIntensity = 0.34
-        preferences.preferClearGlassOnTahoe = false
+        let smokeIntensity = preferences.glassSmokeIntensity // 0.56 default
 
         print("=== MacNoPocketPreviewRenderer ===")
-        print("Output directory: \(outputDir.path)")
+        print("Output directory: \(outputDir.path), smokeIntensity: \(smokeIntensity)")
 
-        // Scene 1: Expanded notched panel (.pocket 3-column overview) over dark editor + white browser
-        let notchedExpandedSize = CGSize(width: 900, height: 470)
+        // Pre-render backdrops (sharp + CoreImage Gaussian-blurred) so cacheDisplay captures true frost.
+        let expandedCanvasSize = CGSize(width: 900, height: 470)
+        let notchedBackdropPair = try renderBackdropPair(
+            SimulatedDesktopBackdrop(
+                size: expandedCanvasSize,
+                menuBarHeight: 32,
+                showSplitWindows: true,
+                warmWallpaper: false,
+                compactMenuItems: false
+            ),
+            size: expandedCanvasSize,
+            blurRadius: 18.0
+        )
+
+        let floatingBackdropPair = try renderBackdropPair(
+            SimulatedDesktopBackdrop(
+                size: expandedCanvasSize,
+                menuBarHeight: 24,
+                showSplitWindows: true,
+                warmWallpaper: false,
+                compactMenuItems: false
+            ),
+            size: expandedCanvasSize,
+            blurRadius: 18.0
+        )
+
+        let restingScreenSize = CGSize(width: 584, height: 268)
+        let restingNotchedBackdropPair = try renderBackdropPair(
+            SimulatedDesktopBackdrop(
+                size: restingScreenSize,
+                menuBarHeight: 32,
+                showSplitWindows: false,
+                warmWallpaper: true,
+                compactMenuItems: true
+            ),
+            size: restingScreenSize,
+            blurRadius: 14.0
+        )
+        let restingFloatingBackdropPair = try renderBackdropPair(
+            SimulatedDesktopBackdrop(
+                size: restingScreenSize,
+                menuBarHeight: 24,
+                showSplitWindows: false,
+                warmWallpaper: true,
+                compactMenuItems: false
+            ),
+            size: restingScreenSize,
+            blurRadius: 14.0
+        )
+
+        // Scene 1: Expanded notched panel (.pocket 3-column overview)
         try renderPNG(
             ExpandedNotchedPreview(
-                canvasSize: notchedExpandedSize,
-                smokeIntensity: preferences.glassSmokeIntensity,
+                canvasSize: expandedCanvasSize,
+                sharpBackdrop: notchedBackdropPair.sharp,
+                blurredBackdrop: notchedBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
                 selectedTab: .pocket,
                 isPinned: false,
                 reduceTransparency: false,
                 increaseContrast: false
             ),
-            size: notchedExpandedSize,
+            size: expandedCanvasSize,
             to: outputDir.appendingPathComponent("01_expanded_notched_pocket.png")
         )
 
-        // Scene 2: Resting states side-by-side comparison (notched bar vs non-notched floating pill)
-        let comparisonSize = CGSize(width: 1080, height: 360)
+        // Scene 2: Resting states comparison (notched bar vs non-notched floating pill)
+        let comparisonSize = CGSize(width: 1240, height: 380)
         try renderPNG(
             RestingComparisonPreview(
-                smokeIntensity: preferences.glassSmokeIntensity
+                screenSize: restingScreenSize,
+                notchedBackdrop: restingNotchedBackdropPair,
+                floatingBackdrop: restingFloatingBackdropPair,
+                smokeIntensity: smokeIntensity
             ),
             size: comparisonSize,
             to: outputDir.appendingPathComponent("02_resting_comparison.png")
         )
 
         // Scene 3: Expanded floating pill (non-notched display, 8pt below menu bar, .tools empty state, pinned)
-        let floatingSize = CGSize(width: 900, height: 470)
         try renderPNG(
             ExpandedFloatingPillPreview(
-                canvasSize: floatingSize,
-                smokeIntensity: preferences.glassSmokeIntensity,
+                canvasSize: expandedCanvasSize,
+                sharpBackdrop: floatingBackdropPair.sharp,
+                blurredBackdrop: floatingBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
                 selectedTab: .tools,
                 isPinned: true
             ),
-            size: floatingSize,
+            size: expandedCanvasSize,
             to: outputDir.appendingPathComponent("03_expanded_floating_pill_tools.png")
         )
 
         // Scene 4: Real GlassSurfaceView Reduce Transparency + Increase Contrast opaque fallback
         try renderPNG(
             ExpandedNotchedPreview(
-                canvasSize: notchedExpandedSize,
-                smokeIntensity: preferences.glassSmokeIntensity,
+                canvasSize: expandedCanvasSize,
+                sharpBackdrop: notchedBackdropPair.sharp,
+                blurredBackdrop: notchedBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
                 selectedTab: .pocket,
                 isPinned: false,
                 reduceTransparency: true,
                 increaseContrast: true
             ),
-            size: notchedExpandedSize,
+            size: expandedCanvasSize,
             to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
         )
 
         print("All 4 preview PNGs rendered successfully.")
     }
 
-    static func renderPNG<V: View>(
+    static func renderBitmap<V: View>(
         _ view: V,
         size: CGSize,
-        scale: CGFloat = 2.0,
-        to url: URL
-    ) throws {
+        scale: CGFloat = 2.0
+    ) throws -> NSBitmapImageRep {
         let root = view
             .frame(width: size.width, height: size.height)
             .preferredColorScheme(.dark)
@@ -111,7 +170,7 @@ private enum PreviewRenderer {
         window.layoutIfNeeded()
         hosting.layoutSubtreeIfNeeded()
 
-        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.10))
         hosting.layoutSubtreeIfNeeded()
 
         let pixelsWide = max(1, Int((size.width * scale).rounded()))
@@ -135,7 +194,46 @@ private enum PreviewRenderer {
         }
         rep.size = size
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        return rep
+    }
 
+    static func renderBackdropPair<V: View>(
+        _ backdrop: V,
+        size: CGSize,
+        blurRadius: Double,
+        scale: CGFloat = 2.0
+    ) throws -> (sharp: NSImage, blurred: NSImage) {
+        let sharpRep = try renderBitmap(backdrop, size: size, scale: scale)
+        guard let sharpCG = sharpRep.cgImage else {
+            throw NSError(domain: "MacNoPocketPreviewRenderer", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to extract CGImage from backdrop bitmap"
+            ])
+        }
+
+        let sharpImage = NSImage(cgImage: sharpCG, size: size)
+        let ciInput = CIImage(cgImage: sharpCG)
+        let blurredCI = ciInput
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: blurRadius * Double(scale))
+            .cropped(to: ciInput.extent)
+
+        guard let blurredCG = ciContext.createCGImage(blurredCI, from: ciInput.extent) else {
+            throw NSError(domain: "MacNoPocketPreviewRenderer", code: 4, userInfo: [
+                NSLocalizedDescriptionKey: "CoreImage CIGaussianBlur failed"
+            ])
+        }
+
+        let blurredImage = NSImage(cgImage: blurredCG, size: size)
+        return (sharpImage, blurredImage)
+    }
+
+    static func renderPNG<V: View>(
+        _ view: V,
+        size: CGSize,
+        scale: CGFloat = 2.0,
+        to url: URL
+    ) throws {
+        let rep = try renderBitmap(view, size: size, scale: scale)
         guard let png = rep.representation(using: .png, properties: [:]), !png.isEmpty else {
             throw NSError(domain: "MacNoPocketPreviewRenderer", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Failed to encode PNG for \(url.lastPathComponent)"
@@ -143,7 +241,7 @@ private enum PreviewRenderer {
         }
 
         try png.write(to: url)
-        print("WROTE: \(url.lastPathComponent) (\(pixelsWide)x\(pixelsHigh)px, \(png.count) bytes)")
+        print("WROTE: \(url.lastPathComponent) (\(rep.pixelsWide)x\(rep.pixelsHigh)px, \(png.count) bytes)")
     }
 }
 
@@ -151,6 +249,8 @@ private enum PreviewRenderer {
 
 private struct ExpandedNotchedPreview: View {
     let canvasSize: CGSize
+    let sharpBackdrop: NSImage
+    let blurredBackdrop: NSImage
     let smokeIntensity: Double
     let selectedTab: PocketTab
     let isPinned: Bool
@@ -188,12 +288,9 @@ private struct ExpandedNotchedPreview: View {
         )
 
         return ZStack(alignment: .top) {
-            SimulatedDesktopBackdrop(
-                size: canvasSize,
-                menuBarHeight: notchHeight,
-                showSplitWindows: true,
-                warmWallpaper: false
-            )
+            Image(nsImage: sharpBackdrop)
+                .resizable()
+                .frame(width: canvasSize.width, height: canvasSize.height)
 
             if reduceTransparency {
                 GlassSurfaceView(
@@ -210,9 +307,7 @@ private struct ExpandedNotchedPreview: View {
                     canvasSize: canvasSize,
                     panelSize: panelSize,
                     panelTopOffset: 0,
-                    menuBarHeight: notchHeight,
-                    showSplitWindows: true,
-                    warmWallpaper: false,
+                    blurredBackdrop: blurredBackdrop,
                     silhouette: silhouette,
                     smokeIntensity: smokeIntensity,
                     increaseContrast: increaseContrast
@@ -229,14 +324,12 @@ private struct ExpandedNotchedPreview: View {
             )
             .frame(width: panelSize.width, height: panelSize.height)
 
-            // Simulated physical camera notch bezel cutout on top edge
             SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
 
-            // Subtle caption badge at bottom edge
             previewBadge(
                 reduceTransparency
                     ? "実装ビュー描画（Reduce Transparency + Increase Contrast 実コードパス）"
-                    : "実装ビュー描画（背景ボカシはヘッドレス CI 用シミュレーション / NSGlassEffectView 実屈折は実機確認）"
+                    : "実装ビュー描画（スモーク 56% / 背景ボカシは CoreImage 近似・実屈折は実機確認）"
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 10)
@@ -249,6 +342,9 @@ private struct ExpandedNotchedPreview: View {
 // MARK: - Scene 2: Resting States Comparison
 
 private struct RestingComparisonPreview: View {
+    let screenSize: CGSize
+    let notchedBackdrop: (sharp: NSImage, blurred: NSImage)
+    let floatingBackdrop: (sharp: NSImage, blurred: NSImage)
     let smokeIntensity: Double
 
     var body: some View {
@@ -258,9 +354,9 @@ private struct RestingComparisonPreview: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.95))
                 Spacer()
-                Text("SwiftUI 実装コンポーネント描画（@2x / 背景ボカシはシミュレーション）")
+                Text("SwiftUI 実装コンポーネント描画（@2x / 背景ボカシは CoreImage 近似）")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.60))
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
 
             HStack(spacing: 24) {
@@ -269,14 +365,13 @@ private struct RestingComparisonPreview: View {
             }
         }
         .padding(24)
-        .frame(width: 1080, height: 360)
+        .frame(width: 1240, height: 380)
         .background(Color(red: 0.10, green: 0.11, blue: 0.14))
     }
 
     private var notchedCard: some View {
-        let screenSize = CGSize(width: 504, height: 248)
         let notchWidth: CGFloat = 176
-        let notchHeight: CGFloat = 30
+        let notchHeight: CGFloat = 32
         let snapshot = ScreenSnapshot(
             displayID: 1,
             frame: CGRect(x: 0, y: 0, width: screenSize.width, height: screenSize.height),
@@ -302,23 +397,18 @@ private struct RestingComparisonPreview: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("ノッチあり（MacBook 内蔵ディスプレイ）")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.88))
+                .foregroundStyle(Color.white.opacity(0.90))
 
             ZStack(alignment: .top) {
-                SimulatedDesktopBackdrop(
-                    size: screenSize,
-                    menuBarHeight: notchHeight,
-                    showSplitWindows: false,
-                    warmWallpaper: true
-                )
+                Image(nsImage: notchedBackdrop.sharp)
+                    .resizable()
+                    .frame(width: screenSize.width, height: screenSize.height)
 
                 SimulatedGlassPanelBackdrop(
                     canvasSize: screenSize,
                     panelSize: panelSize,
                     panelTopOffset: 0,
-                    menuBarHeight: notchHeight,
-                    showSplitWindows: false,
-                    warmWallpaper: true,
+                    blurredBackdrop: notchedBackdrop.blurred,
                     silhouette: silhouette,
                     smokeIntensity: smokeIntensity,
                     increaseContrast: false
@@ -339,7 +429,6 @@ private struct RestingComparisonPreview: View {
     }
 
     private var floatingPillCard: some View {
-        let screenSize = CGSize(width: 504, height: 248)
         let menuBarHeight: CGFloat = 24
         let snapshot = ScreenSnapshot(
             displayID: 2,
@@ -367,23 +456,18 @@ private struct RestingComparisonPreview: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("ノッチなし（外部ディスプレイ・メニューバー下 8pt 浮遊ピル）")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.88))
+                .foregroundStyle(Color.white.opacity(0.90))
 
             ZStack(alignment: .top) {
-                SimulatedDesktopBackdrop(
-                    size: screenSize,
-                    menuBarHeight: menuBarHeight,
-                    showSplitWindows: false,
-                    warmWallpaper: true
-                )
+                Image(nsImage: floatingBackdrop.sharp)
+                    .resizable()
+                    .frame(width: screenSize.width, height: screenSize.height)
 
                 SimulatedGlassPanelBackdrop(
                     canvasSize: screenSize,
                     panelSize: panelSize,
                     panelTopOffset: topOffset,
-                    menuBarHeight: menuBarHeight,
-                    showSplitWindows: false,
-                    warmWallpaper: true,
+                    blurredBackdrop: floatingBackdrop.blurred,
                     silhouette: silhouette,
                     smokeIntensity: smokeIntensity,
                     increaseContrast: false
@@ -407,6 +491,8 @@ private struct RestingComparisonPreview: View {
 
 private struct ExpandedFloatingPillPreview: View {
     let canvasSize: CGSize
+    let sharpBackdrop: NSImage
+    let blurredBackdrop: NSImage
     let smokeIntensity: Double
     let selectedTab: PocketTab
     let isPinned: Bool
@@ -442,20 +528,15 @@ private struct ExpandedFloatingPillPreview: View {
         )
 
         return ZStack(alignment: .top) {
-            SimulatedDesktopBackdrop(
-                size: canvasSize,
-                menuBarHeight: menuBarHeight,
-                showSplitWindows: true,
-                warmWallpaper: false
-            )
+            Image(nsImage: sharpBackdrop)
+                .resizable()
+                .frame(width: canvasSize.width, height: canvasSize.height)
 
             SimulatedGlassPanelBackdrop(
                 canvasSize: canvasSize,
                 panelSize: panelSize,
                 panelTopOffset: topOffset,
-                menuBarHeight: menuBarHeight,
-                showSplitWindows: true,
-                warmWallpaper: false,
+                blurredBackdrop: blurredBackdrop,
                 silhouette: silhouette,
                 smokeIntensity: smokeIntensity,
                 increaseContrast: false
@@ -472,7 +553,7 @@ private struct ExpandedFloatingPillPreview: View {
             .frame(width: panelSize.width, height: panelSize.height)
             .padding(.top, topOffset)
 
-            previewBadge("外部ディスプレイ浮遊展開・ツールタブ（Empty 状態）・ピン留め ON（背景ボカシはシミュレーション）")
+            previewBadge("外部ディスプレイ浮遊展開・ツールタブ（Empty 状態）・ピン留め ON（背景ボカシは CoreImage 近似）")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 10)
         }
@@ -487,39 +568,33 @@ private struct SimulatedGlassPanelBackdrop: View {
     let canvasSize: CGSize
     let panelSize: CGSize
     let panelTopOffset: CGFloat
-    let menuBarHeight: CGFloat
-    let showSplitWindows: Bool
-    let warmWallpaper: Bool
+    let blurredBackdrop: NSImage
     let silhouette: OverlaySilhouetteShape
     let smokeIntensity: Double
     let increaseContrast: Bool
 
     var body: some View {
         ZStack(alignment: .top) {
-            SimulatedDesktopBackdrop(
-                size: canvasSize,
-                menuBarHeight: menuBarHeight,
-                showSplitWindows: showSplitWindows,
-                warmWallpaper: warmWallpaper
-            )
-            .blur(radius: 18)
-            .overlay(
-                DesignTokens.visualEffectTint(
-                    smokeIntensity: smokeIntensity,
-                    increaseContrast: increaseContrast
+            Image(nsImage: blurredBackdrop)
+                .resizable()
+                .frame(width: canvasSize.width, height: canvasSize.height)
+                .overlay(
+                    DesignTokens.visualEffectTint(
+                        smokeIntensity: smokeIntensity,
+                        increaseContrast: increaseContrast
+                    )
                 )
-            )
-            .mask(alignment: .top) {
-                silhouette
-                    .frame(width: panelSize.width, height: panelSize.height)
-                    .padding(.top, panelTopOffset)
-            }
+                .mask(alignment: .top) {
+                    silhouette
+                        .frame(width: panelSize.width, height: panelSize.height)
+                        .padding(.top, panelTopOffset)
+                }
 
             silhouette
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.09),
                             Color.white.opacity(0.02),
                             Color.clear
                         ],
@@ -569,6 +644,7 @@ private struct SimulatedDesktopBackdrop: View {
     let menuBarHeight: CGFloat
     let showSplitWindows: Bool
     let warmWallpaper: Bool
+    let compactMenuItems: Bool
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -605,14 +681,16 @@ private struct SimulatedDesktopBackdrop: View {
             }
 
             // Simulated macOS menu bar
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Text("Finder")
                     .font(.system(size: 11, weight: .semibold))
                 Text("File")
                 Text("Edit")
-                Text("View")
-                Text("Go")
-                Text("Window")
+                if !compactMenuItems {
+                    Text("View")
+                    Text("Go")
+                    Text("Window")
+                }
                 Spacer()
                 Image(systemName: "wifi")
                 Image(systemName: "battery.100")
@@ -638,7 +716,7 @@ private struct SimulatedDesktopBackdrop: View {
                     codeLine("import AppKit", color: .pink.opacity(0.88))
                     codeLine("struct GlassSurfaceView: View {", color: .cyan.opacity(0.85))
                     codeLine("    let silhouette: OverlaySilhouetteShape", color: .white.opacity(0.80))
-                    codeLine("    let smokeIntensity: Double = 0.34", color: .orange.opacity(0.85))
+                    codeLine("    let smokeIntensity: Double = 0.56", color: .orange.opacity(0.85))
                     codeLine("    var body: some View {", color: .green.opacity(0.82))
                     codeLine("        NSGlassEffectView()", color: .yellow.opacity(0.85))
                     codeLine("            .clipShape(silhouette)", color: .white.opacity(0.75))
@@ -734,10 +812,10 @@ private struct SimulatedDesktopBackdrop: View {
 private func previewBadge(_ text: String) -> some View {
     Text(text)
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(Color.white.opacity(0.84))
+        .foregroundStyle(Color.white.opacity(0.86))
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .background(Capsule().fill(Color.black.opacity(0.55)))
+        .background(Capsule().fill(Color.black.opacity(0.60)))
 }
 
 MainActor.assumeIsolated {

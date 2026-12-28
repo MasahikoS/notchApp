@@ -79,7 +79,7 @@ public final class CorePreferences {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
-        let storedSmoke = defaults.object(forKey: Keys.glassSmokeIntensity) as? Double ?? 0.34
+        let storedSmoke = defaults.object(forKey: Keys.glassSmokeIntensity) as? Double ?? 0.56
         self.glassSmokeIntensity = DesignTokens.clampedSmokeIntensity(storedSmoke)
 
         self.preferClearGlassOnTahoe = defaults.object(forKey: Keys.preferClearGlassOnTahoe) as? Bool ?? false

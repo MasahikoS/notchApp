@@ -48,6 +48,7 @@ let package = Package(
             path: "Sources/MacNoPocketPreviewRenderer",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreImage"),
                 .linkedFramework("SwiftUI")
             ]
         )
