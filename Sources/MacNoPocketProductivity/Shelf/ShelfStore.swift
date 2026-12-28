@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import Observation
 import QuickLookThumbnailing
@@ -14,10 +15,17 @@ public final class ShelfStore {
 
     private let storage: LocalStorageManager
     private let fileName = "shelf.json"
+    @ObservationIgnored nonisolated(unsafe) private var thumbnailTasks: [String: Task<Void, Never>] = [:]
 
     public init(storage: LocalStorageManager = LocalStorageManager()) {
         self.storage = storage
         self.items = storage.readJSON([ShelfItem].self, named: fileName) ?? []
+    }
+
+    deinit {
+        for task in thumbnailTasks.values {
+            task.cancel()
+        }
     }
 
     @discardableResult
@@ -53,6 +61,7 @@ public final class ShelfStore {
 
     public func remove(id: UUID) {
         if let item = items.first(where: { $0.id == id }) {
+            thumbnailTasks.removeValue(forKey: item.filePath)?.cancel()
             thumbnails.removeValue(forKey: item.filePath)
             if quickLookURL?.path == item.filePath {
                 quickLookURL = nil
@@ -64,6 +73,10 @@ public final class ShelfStore {
 
     /// Clears only shelf references; never deletes original files on disk.
     public func clearAll() {
+        for task in thumbnailTasks.values {
+            task.cancel()
+        }
+        thumbnailTasks.removeAll()
         items.removeAll()
         thumbnails.removeAll()
         quickLookURL = nil
@@ -85,20 +98,29 @@ public final class ShelfStore {
 
     private func requestThumbnailIfNeeded(for item: ShelfItem) {
         let path = item.filePath
-        guard thumbnails[path] == nil, item.existsOnDisk else { return }
+        let url = item.url
+        guard thumbnails[path] == nil, thumbnailTasks[path] == nil, item.existsOnDisk else { return }
 
-        let request = QLThumbnailGenerator.Request(
-            fileAt: item.url,
-            size: CGSize(width: 48, height: 48),
-            scale: 2.0,
-            representationTypes: .thumbnail
-        )
-        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] rep, _ in
-            guard let cgImage = rep?.cgImage else { return }
-            let image = NSImage(cgImage: cgImage, size: NSSize(width: 24, height: 24))
-            nonisolated(unsafe) let sendableImage = image
-            Task { @MainActor [weak self] in
-                self?.thumbnails[path] = sendableImage
+        let task = Task { [weak self] in
+            let cgImage = await Self.generateThumbnailCGImage(for: url)
+            guard !Task.isCancelled, let self else { return }
+            self.thumbnailTasks.removeValue(forKey: path)
+            guard let cgImage, self.items.contains(where: { $0.filePath == path }) else { return }
+            self.thumbnails[path] = NSImage(cgImage: cgImage, size: NSSize(width: 24, height: 24))
+        }
+        thumbnailTasks[path] = task
+    }
+
+    nonisolated private static func generateThumbnailCGImage(for url: URL) async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            let request = QLThumbnailGenerator.Request(
+                fileAt: url,
+                size: CGSize(width: 48, height: 48),
+                scale: 2.0,
+                representationTypes: .thumbnail
+            )
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+                continuation.resume(returning: rep?.cgImage)
             }
         }
     }
