@@ -1,5 +1,6 @@
 import AppKit
 import MacNoPocketCore
+import MacNoPocketProductivity
 import SwiftUI
 
 /// Independent standard NSWindow for Settings (never placed on full-screen Spaces per Spec §4).
@@ -10,6 +11,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let geometryProvider: NotchGeometryProvider
     private let haptics: HapticsService
     private let accessibility: AccessibilityMonitor
+    private let clipboardStore: ClipboardStore
 
     private var window: NSWindow?
 
@@ -18,13 +20,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         shellState: PocketShellState,
         geometryProvider: NotchGeometryProvider,
         haptics: HapticsService,
-        accessibility: AccessibilityMonitor
+        accessibility: AccessibilityMonitor,
+        clipboardStore: ClipboardStore
     ) {
         self.preferences = preferences
         self.shellState = shellState
         self.geometryProvider = geometryProvider
         self.haptics = haptics
         self.accessibility = accessibility
+        self.clipboardStore = clipboardStore
         super.init()
     }
 
@@ -40,12 +44,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             shellState: shellState,
             geometryProvider: geometryProvider,
             haptics: haptics,
-            accessibility: accessibility
+            accessibility: accessibility,
+            clipboardStore: clipboardStore
         )
 
         let hosting = NSHostingView(rootView: contentView)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -74,6 +79,9 @@ private struct CoreSettingsView: View {
     let geometryProvider: NotchGeometryProvider
     let haptics: HapticsService
     let accessibility: AccessibilityMonitor
+    @Bindable var clipboardStore: ClipboardStore
+
+    @State private var newExcludedBundleID: String = ""
 
     var body: some View {
         Form {
@@ -124,6 +132,60 @@ private struct CoreSettingsView: View {
                 }
             }
 
+            Section("クリップボード履歴（オプトイン・ローカル保存）") {
+                Toggle("クリップボード履歴を記録する", isOn: Binding(
+                    get: { clipboardStore.settings.isRecordingEnabled },
+                    set: { clipboardStore.setRecordingEnabled($0) }
+                ))
+
+                LabeledContent("OS アクセス状態") {
+                    Text(clipboardStore.accessState.localizedLabel)
+                        .foregroundStyle(.secondary)
+                }
+
+                Picker("保持件数上限", selection: $clipboardStore.settings.maxItemCount) {
+                    Text("50 件").tag(50)
+                    Text("100 件").tag(100)
+                    Text("200 件").tag(200)
+                }
+
+                Picker("保持期間", selection: $clipboardStore.settings.retentionDays) {
+                    Text("7 日").tag(7)
+                    Text("14 日").tag(14)
+                    Text("30 日").tag(30)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("除外アプリ（Bundle ID）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    ForEach(clipboardStore.settings.excludedBundleIDs, id: \.self) { bundleID in
+                        HStack {
+                            Text(bundleID)
+                                .font(.caption.monospaced())
+                            Spacer()
+                            Button("削除") {
+                                clipboardStore.removeExcludedBundleID(bundleID)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                        }
+                    }
+
+                    HStack {
+                        TextField("例: com.example.passwordapp", text: $newExcludedBundleID)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                        Button("追加") {
+                            clipboardStore.addExcludedBundleID(newExcludedBundleID)
+                            newExcludedBundleID = ""
+                        }
+                        .disabled(newExcludedBundleID.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+
             Section("対象ディスプレイ") {
                 Picker("表示先", selection: $preferences.displaySelectionMode) {
                     ForEach(DisplaySelectionMode.allCases) { mode in
@@ -156,13 +218,13 @@ private struct CoreSettingsView: View {
                 }
             }
 
-            Section("プライバシー・権限（段階 1）") {
-                Text("起動直後の外部通信および権限リクエストは行いません。クリップボード・カレンダー・マイク・音声認識・オートメーションは、段階 2 以降で機能を利用するときだけ個別に確認します。")
+            Section("プライバシー・権限") {
+                Text("起動直後の外部通信および権限リクエストは行いません。クリップボード・画面領域キャプチャ・カレンダー・マイク・音声認識・オートメーションは、各機能を使用するときだけ個別に確認します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 500)
+        .frame(width: 540, height: 600)
     }
 }

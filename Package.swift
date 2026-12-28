@@ -12,6 +12,10 @@ let package = Package(
             name: "MacNoPocketCore",
             targets: ["MacNoPocketCore"]
         ),
+        .library(
+            name: "MacNoPocketProductivity",
+            targets: ["MacNoPocketProductivity"]
+        ),
         .executable(
             name: "MacNoPocket",
             targets: ["MacNoPocket"]
@@ -28,9 +32,25 @@ let package = Package(
                 .linkedFramework("CoreGraphics")
             ]
         ),
+        .target(
+            name: "MacNoPocketProductivity",
+            dependencies: ["MacNoPocketCore"],
+            path: "Sources/MacNoPocketProductivity",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("QuickLook"),
+                .linkedFramework("QuickLookThumbnailing"),
+                .linkedFramework("Vision"),
+                .linkedFramework("PDFKit"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("CoreGraphics")
+            ]
+        ),
         .executableTarget(
             name: "MacNoPocket",
-            dependencies: ["MacNoPocketCore"],
+            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity"],
             path: "Sources/MacNoPocket",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -41,6 +61,17 @@ let package = Package(
             name: "MacNoPocketCoreCheck",
             dependencies: ["MacNoPocketCore"],
             path: "Sources/MacNoPocketCoreCheck"
+        ),
+        .executableTarget(
+            name: "MacNoPocketProductivityCheck",
+            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity"],
+            path: "Sources/MacNoPocketProductivityCheck",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("PDFKit"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("CoreGraphics")
+            ]
         ),
         .executableTarget(
             name: "MacNoPocketPreviewRenderer",

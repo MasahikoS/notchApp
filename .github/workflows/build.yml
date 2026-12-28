@@ -27,6 +27,9 @@ jobs:
       - name: Run Core self-checks (no XCTest)
         run: swift run -c release MacNoPocketCoreCheck
 
+      - name: Run Productivity self-checks (Vision / ImageIO / PDFKit)
+        run: swift run -c release MacNoPocketProductivityCheck
+
       - name: Render Stage 1 UI preview PNGs
         run: |
           swift run -c release MacNoPocketPreviewRenderer ./build/previews
@@ -77,6 +80,9 @@ jobs:
 
       - name: Run Core self-checks (no XCTest)
         run: swift run -c release MacNoPocketCoreCheck
+
+      - name: Run Productivity self-checks (Vision / ImageIO / PDFKit)
+        run: swift run -c release MacNoPocketProductivityCheck
 
       - name: Build and verify .app bundle
         run: |

@@ -27,6 +27,7 @@ public struct PocketRootView: View {
     public let preferences: CorePreferences
     public let accessibility: AccessibilityMonitor
     public let actions: PocketRootActions
+    public let slots: PocketModuleSlots
 
     @Environment(\.accessibilityReduceMotion) private var envReduceMotion
 
@@ -34,12 +35,14 @@ public struct PocketRootView: View {
         state: PocketShellState,
         preferences: CorePreferences,
         accessibility: AccessibilityMonitor,
-        actions: PocketRootActions
+        actions: PocketRootActions,
+        slots: PocketModuleSlots = PocketModuleSlots()
     ) {
         self.state = state
         self.preferences = preferences
         self.accessibility = accessibility
         self.actions = actions
+        self.slots = slots
     }
 
     public var body: some View {
@@ -83,6 +86,7 @@ public struct PocketRootView: View {
                         state: state,
                         reduceTransparency: accessibility.reduceTransparency,
                         increaseContrast: accessibility.increaseContrast,
+                        slots: slots,
                         onSelectTab: { tab in actions.onSelectTab(tab) },
                         onTogglePin: { actions.onTogglePin() },
                         onOpenSettings: { actions.onOpenSettings() }

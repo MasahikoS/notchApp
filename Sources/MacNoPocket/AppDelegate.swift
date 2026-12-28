@@ -1,7 +1,10 @@
 import AppKit
 import MacNoPocketCore
+import MacNoPocketProductivity
+import SwiftUI
 
-/// Bootstraps Core services without requesting any permissions or making any network calls on launch.
+/// Bootstraps Core and Productivity services without requesting permissions,
+/// polling the clipboard, or making any network calls on launch.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferences: CorePreferences!
@@ -9,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var geometryProvider: NotchGeometryProvider!
     private var haptics: HapticsService!
     private var shellState: PocketShellState!
+    private var productivity: ProductivityCoordinator!
     private var overlayController: OverlayPanelController!
     private var settingsController: SettingsWindowController!
     private var statusBarController: StatusBarController!
@@ -19,13 +23,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let geoProvider = NotchGeometryProvider(selectionMode: prefs.displaySelectionMode)
         let hapticService = HapticsService(isEnabled: prefs.isHapticsEnabled)
         let state = PocketShellState(geometry: geoProvider.currentGeometry)
+        let coordinator = ProductivityCoordinator(shellState: state, haptics: hapticService)
+
+        let slots = PocketModuleSlots(
+            pocketShelfCard: { [weak coordinator, weak state, weak access] in
+                guard let coordinator, let state, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    ShelfCardView(
+                        store: coordinator.shelf,
+                        shellState: state,
+                        increaseContrast: access.increaseContrast,
+                        onSendToOCR: { coordinator.sendToOCR(url: $0) },
+                        onSendToImageConverter: { coordinator.sendToImageConverter(url: $0) },
+                        onSendToPDFMerger: { coordinator.sendToPDFMerger(url: $0) },
+                        onDropFeedback: { coordinator.triggerDropFeedback() }
+                    )
+                )
+            },
+            toolsTab: { [weak coordinator, weak state, weak access] in
+                guard let coordinator, let state, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    ToolsTabView(
+                        coordinator: coordinator,
+                        shellState: state,
+                        increaseContrast: access.increaseContrast
+                    )
+                )
+            }
+        )
 
         let settings = SettingsWindowController(
             preferences: prefs,
             shellState: state,
             geometryProvider: geoProvider,
             haptics: hapticService,
-            accessibility: access
+            accessibility: access,
+            clipboardStore: coordinator.clipboard
         )
 
         let overlay = OverlayPanelController(
@@ -34,10 +71,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             geometryProvider: geoProvider,
             haptics: hapticService,
             accessibility: access,
+            slots: slots,
             onOpenSettings: { [weak settings] in
                 settings?.showWindow()
             }
         )
+        overlay.onFilesDropped = { [weak coordinator] urls in
+            coordinator?.handleDroppedFiles(urls)
+        }
 
         let statusBar = StatusBarController(
             onToggleExpand: { [weak overlay] in
@@ -59,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.geometryProvider = geoProvider
         self.haptics = hapticService
         self.shellState = state
+        self.productivity = coordinator
         self.overlayController = overlay
         self.settingsController = settings
         self.statusBarController = statusBar

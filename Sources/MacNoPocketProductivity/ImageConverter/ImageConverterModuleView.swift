@@ -1,0 +1,215 @@
+import MacNoPocketCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+public struct ImageConverterModuleView: View {
+    @Bindable public var store: ImageConverterStore
+    public let shellState: PocketShellState
+    public let increaseContrast: Bool
+    public let onFeedback: () -> Void
+
+    @FocusState private var isDimensionFocused: Bool
+
+    public init(
+        store: ImageConverterStore,
+        shellState: PocketShellState,
+        increaseContrast: Bool,
+        onFeedback: @escaping () -> Void
+    ) {
+        self.store = store
+        self.shellState = shellState
+        self.increaseContrast = increaseContrast
+        self.onFeedback = onFeedback
+    }
+
+    public var body: some View {
+        VStack(spacing: DesignTokens.s8) {
+            HStack(spacing: DesignTokens.s8) {
+                Button {
+                    let urls = FileDialogHelper.pickFiles(
+                        shellState: shellState,
+                        allowedContentTypes: [.image],
+                        allowsMultipleSelection: true,
+                        title: "変換する画像を選択"
+                    )
+                    store.addFiles(urls)
+                } label: {
+                    Label("画像を追加", systemImage: "plus")
+                        .font(DesignTokens.microFont)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Picker("形式", selection: $store.format) {
+                    ForEach(ImageExportFormat.allCases) { fmt in
+                        Text(fmt.isSupportedBySystemImageIO ? fmt.displayName : "\(fmt.displayName)（非対応）")
+                            .tag(fmt)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 110)
+
+                if store.format.supportsLossyQuality {
+                    HStack(spacing: 4) {
+                        Text("\(Int((store.quality * 100).rounded()))%")
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.secondaryText)
+                            .frame(width: 32, alignment: .trailing)
+                        Slider(value: $store.quality, in: 0.1...1.0, step: 0.05)
+                            .frame(width: 80)
+                    }
+                }
+
+                Toggle("リサイズ", isOn: $store.isResizeEnabled)
+                    .toggleStyle(.checkbox)
+                    .font(DesignTokens.microFont)
+
+                if store.isResizeEnabled {
+                    TextField("px", text: $store.maxDimensionText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(DesignTokens.microFont.monospacedDigit())
+                        .frame(width: 56)
+                        .focused($isDimensionFocused)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            if store.viewState == .loading {
+                ModuleStateView(
+                    state: .loading,
+                    title: "画像を変換中…",
+                    message: "元ファイルは上書きせず、別名で書き出しています。",
+                    systemImage: "photo.stack",
+                    accentColor: DesignTokens.toolsCyan
+                )
+            } else if store.viewState == .error {
+                ModuleStateView(
+                    state: .error,
+                    title: "変換エラー",
+                    message: store.errorMessage ?? "変換に失敗しました。",
+                    systemImage: "exclamationmark.triangle",
+                    accentColor: DesignTokens.errorRed,
+                    actionTitle: "戻る"
+                ) {
+                    store.viewState = .empty
+                    store.errorMessage = nil
+                }
+            } else if store.selectedFiles.isEmpty {
+                ModuleStateView(
+                    state: .empty,
+                    title: "画像形式変換",
+                    message: "単一または複数の画像をドロップ／追加し、PNG / JPEG / HEIC / TIFF へ別名保存できます（WebP は環境依存）。",
+                    systemImage: "photo.on.rectangle.angled",
+                    accentColor: DesignTokens.toolsCyan
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: DesignTokens.s4) {
+                        ForEach(Array(store.selectedFiles.enumerated()), id: \.element) { idx, url in
+                            HStack(spacing: DesignTokens.s8) {
+                                Image(systemName: "photo")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DesignTokens.toolsCyan)
+                                Text(url.lastPathComponent)
+                                    .font(DesignTokens.captionFont)
+                                    .foregroundStyle(DesignTokens.primaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 0)
+                                Button {
+                                    store.removeFile(at: idx)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(DesignTokens.tertiaryText)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, DesignTokens.s8)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                            )
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+
+                HStack(spacing: DesignTokens.s8) {
+                    Button(store.outputDirectory?.lastPathComponent ?? "元フォルダに別名保存") {
+                        store.outputDirectory = FileDialogHelper.pickFolder(
+                            shellState: shellState,
+                            title: "出力先フォルダを選択"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    if !store.results.isEmpty {
+                        Text("\(store.results.count) 件保存完了")
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.shelfMint)
+                        Button("Finder") {
+                            store.revealOutputsInFinder()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Button("クリア") {
+                        store.clear()
+                    }
+                    .buttonStyle(.plain)
+                    .font(DesignTokens.microFont)
+                    .foregroundStyle(DesignTokens.tertiaryText)
+
+                    Button("変換を実行") {
+                        Task {
+                            await store.convertAll()
+                            onFeedback()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(DesignTokens.toolsCyan)
+                    .disabled(!store.format.isSupportedBySystemImageIO)
+                }
+            }
+        }
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: isDimensionFocused) { _, focused in
+            shellState.isTextInputActive = focused
+        }
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            handleDrop(providers)
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            accepted = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { data, _ in
+                let resolvedURL: URL?
+                if let urlData = data as? Data {
+                    resolvedURL = URL(dataRepresentation: urlData, relativeTo: nil)
+                } else if let directURL = data as? URL {
+                    resolvedURL = directURL
+                } else {
+                    resolvedURL = nil
+                }
+                guard let url = resolvedURL else { return }
+                Task { @MainActor in
+                    store.addFiles([url])
+                    onFeedback()
+                }
+            }
+        }
+        return accepted
+    }
+}

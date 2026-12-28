@@ -1,11 +1,42 @@
 import SwiftUI
 
-/// Expanded empty tab shell matching the layout & color restraint in `expanded_liquid_glass.jpg`.
-/// Concrete module implementations plug into each tab in Stages 2–4.
+/// Optional injected views allowing feature modules (Productivity, Live & System)
+/// to plug cleanly into the Core shell without coupling Core to module implementations.
+public struct PocketModuleSlots: Sendable {
+    public var pocketShelfCard: (@MainActor () -> AnyView)?
+    public var pocketMediaCard: (@MainActor () -> AnyView)?
+    public var pocketFocusDevCard: (@MainActor () -> AnyView)?
+    public var toolsTab: (@MainActor () -> AnyView)?
+    public var mediaTab: (@MainActor () -> AnyView)?
+    public var focusTab: (@MainActor () -> AnyView)?
+    public var devTab: (@MainActor () -> AnyView)?
+
+    public init(
+        pocketShelfCard: (@MainActor () -> AnyView)? = nil,
+        pocketMediaCard: (@MainActor () -> AnyView)? = nil,
+        pocketFocusDevCard: (@MainActor () -> AnyView)? = nil,
+        toolsTab: (@MainActor () -> AnyView)? = nil,
+        mediaTab: (@MainActor () -> AnyView)? = nil,
+        focusTab: (@MainActor () -> AnyView)? = nil,
+        devTab: (@MainActor () -> AnyView)? = nil
+    ) {
+        self.pocketShelfCard = pocketShelfCard
+        self.pocketMediaCard = pocketMediaCard
+        self.pocketFocusDevCard = pocketFocusDevCard
+        self.toolsTab = toolsTab
+        self.mediaTab = mediaTab
+        self.focusTab = focusTab
+        self.devTab = devTab
+    }
+}
+
+/// Expanded shell matching the layout & color restraint in `expanded_liquid_glass.jpg`.
+/// Concrete module implementations plug into each slot in Stages 2–4.
 public struct PocketExpandedShellView: View {
     public let state: PocketShellState
     public let reduceTransparency: Bool
     public let increaseContrast: Bool
+    public let slots: PocketModuleSlots
     public let onSelectTab: (PocketTab) -> Void
     public let onTogglePin: () -> Void
     public let onOpenSettings: () -> Void
@@ -14,6 +45,7 @@ public struct PocketExpandedShellView: View {
         state: PocketShellState,
         reduceTransparency: Bool,
         increaseContrast: Bool,
+        slots: PocketModuleSlots = PocketModuleSlots(),
         onSelectTab: @escaping (PocketTab) -> Void,
         onTogglePin: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
@@ -21,6 +53,7 @@ public struct PocketExpandedShellView: View {
         self.state = state
         self.reduceTransparency = reduceTransparency
         self.increaseContrast = increaseContrast
+        self.slots = slots
         self.onSelectTab = onSelectTab
         self.onTogglePin = onTogglePin
         self.onOpenSettings = onOpenSettings
@@ -58,34 +91,67 @@ public struct PocketExpandedShellView: View {
         case .pocket:
             pocketOverviewShell
         case .tools:
-            emptyTabCard(
-                tab: .tools,
-                message: "段階 2 でクリップボード履歴・定型文・OCR・画像形式変換・PDF 結合を追加予定です。"
-            )
+            if let toolsTab = slots.toolsTab {
+                toolsTab()
+            } else {
+                emptyTabCard(
+                    tab: .tools,
+                    message: "段階 2 でクリップボード履歴・定型文・OCR・画像形式変換・PDF 結合を追加予定です。"
+                )
+            }
         case .media:
-            emptyTabCard(
-                tab: .media,
-                message: "段階 3 で Apple Music / Spotify の公開 API 再生コントロールを追加予定です。"
-            )
+            if let mediaTab = slots.mediaTab {
+                mediaTab()
+            } else {
+                emptyTabCard(
+                    tab: .media,
+                    message: "段階 3 で Apple Music / Spotify の公開 API 再生コントロールを追加予定です。"
+                )
+            }
         case .focus:
-            emptyTabCard(
-                tab: .focus,
-                message: "段階 3 でポモドーロタイマーと EventKit カレンダー予定表示を追加予定です。"
-            )
+            if let focusTab = slots.focusTab {
+                focusTab()
+            } else {
+                emptyTabCard(
+                    tab: .focus,
+                    message: "段階 3 でポモドーロタイマーと EventKit カレンダー予定表示を追加予定です。"
+                )
+            }
         case .dev:
-            emptyTabCard(
-                tab: .dev,
-                message: "段階 3 でローカル Unix Socket / JSON 連携（AI/IDE 状態）・システム状態・オンデバイス音声文字起こしを追加予定です。"
-            )
+            if let devTab = slots.devTab {
+                devTab()
+            } else {
+                emptyTabCard(
+                    tab: .dev,
+                    message: "段階 3 でローカル Unix Socket / JSON 連携（AI/IDE 状態）・システム状態・オンデバイス音声文字起こしを追加予定です。"
+                )
+            }
         }
     }
 
     /// 3-column concentric card overview echoing `expanded_liquid_glass.jpg`.
     private var pocketOverviewShell: some View {
         HStack(spacing: DesignTokens.s12) {
-            shelfPlaceholderCard
-            mediaPlaceholderCard
-            focusAndDevPlaceholderCard
+            if let shelfCard = slots.pocketShelfCard {
+                shelfCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                shelfPlaceholderCard
+            }
+
+            if let mediaCard = slots.pocketMediaCard {
+                mediaCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                mediaPlaceholderCard
+            }
+
+            if let focusDevCard = slots.pocketFocusDevCard {
+                focusDevCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                focusAndDevPlaceholderCard
+            }
         }
     }
 

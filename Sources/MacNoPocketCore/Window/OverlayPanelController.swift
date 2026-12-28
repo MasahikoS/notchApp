@@ -151,9 +151,11 @@ public final class OverlayPanelController {
     public let haptics: HapticsService
     public let accessibility: AccessibilityMonitor
     public var onOpenSettings: (() -> Void)?
+    public var onFilesDropped: (([URL]) -> Void)?
 
     private let containerView: InteractiveTrackingContainerView
     private let hostingView: NSHostingView<PocketRootView>
+    private let slots: PocketModuleSlots
 
     private var hoverOpenTask: Task<Void, Never>?
     private var hoverExitTask: Task<Void, Never>?
@@ -169,6 +171,7 @@ public final class OverlayPanelController {
         geometryProvider: NotchGeometryProvider,
         haptics: HapticsService,
         accessibility: AccessibilityMonitor,
+        slots: PocketModuleSlots = PocketModuleSlots(),
         onOpenSettings: (() -> Void)? = nil
     ) {
         self.shellState = shellState
@@ -176,6 +179,7 @@ public final class OverlayPanelController {
         self.geometryProvider = geometryProvider
         self.haptics = haptics
         self.accessibility = accessibility
+        self.slots = slots
         self.onOpenSettings = onOpenSettings
 
         let initialFrame = shellState.geometry.collapsedPanelFrame()
@@ -187,7 +191,8 @@ public final class OverlayPanelController {
             state: shellState,
             preferences: preferences,
             accessibility: accessibility,
-            actions: actions
+            actions: actions,
+            slots: slots
         )
         self.hostingView = NSHostingView(rootView: rootView)
         self.hostingView.translatesAutoresizingMaskIntoConstraints = false
@@ -231,7 +236,8 @@ public final class OverlayPanelController {
             state: shellState,
             preferences: preferences,
             accessibility: accessibility,
-            actions: actions
+            actions: actions,
+            slots: slots
         )
 
         wireContainerAndObservers()
@@ -252,6 +258,12 @@ public final class OverlayPanelController {
     public func show() {
         applyFrame(expanded: shellState.isExpanded)
         panel.orderFrontRegardless()
+    }
+
+    public func setSelectedTab(_ tab: PocketTab) {
+        withAnimation(DesignTokens.tabAnimation(reduceMotion: accessibility.reduceMotion)) {
+            shellState.selectedTab = tab
+        }
     }
 
     public func toggleExpanded() {
@@ -365,10 +377,13 @@ public final class OverlayPanelController {
             guard let self else { return }
             self.shellState.isDraggingOverPanel = false
         }
-        containerView.onDragPerformed = { [weak self] _ in
+        containerView.onDragPerformed = { [weak self] urls in
             guard let self else { return }
             self.haptics.isEnabled = self.preferences.isHapticsEnabled
-            self.haptics.trigger(.dropSuccess)
+            if !urls.isEmpty {
+                self.onFilesDropped?(urls)
+                self.haptics.trigger(.dropSuccess)
+            }
         }
 
         geometryProvider.onGeometryChanged = { [weak self] updated in

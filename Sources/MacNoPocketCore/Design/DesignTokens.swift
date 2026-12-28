@@ -25,7 +25,7 @@ public enum DesignTokens {
     public static let floatingPillCornerRadius: CGFloat = 17
     public static let floatingPillTopOffset: CGFloat = 8
 
-    public static let expandedPanelSize = CGSize(width: 620, height: 276)
+    public static let expandedPanelSize = CGSize(width: 640, height: 320)
     public static let collapsedNotchWingWidth: CGFloat = 62
     public static let collapsedNotchMinHeight: CGFloat = 36
 
