@@ -196,16 +196,8 @@ public struct MediaLiveEqualizerView: View {
     }
 
     private func bars(phase: TimeInterval?) -> some View {
-        let baseWeights: [Double] = [0.46, 0.88, 0.66, 0.96, 0.54, 0.78, 0.42]
-        return HStack(alignment: .center, spacing: 2.2) {
+        HStack(alignment: .center, spacing: 2.2) {
             ForEach(0..<barCount, id: \.self) { index in
-                let weight: Double
-                if let phase {
-                    let wave = 0.5 + 0.5 * sin(phase * (3.6 + Double(index) * 0.75) + Double(index) * 1.15)
-                    weight = 0.24 + 0.76 * wave
-                } else {
-                    weight = isPlaying ? baseWeights[index % baseWeights.count] : 0.26
-                }
                 Capsule()
                     .fill(
                         LinearGradient(
@@ -214,11 +206,25 @@ public struct MediaLiveEqualizerView: View {
                             endPoint: .top
                         )
                     )
-                    .frame(width: 2.4, height: max(3.5, maxHeight * weight))
+                    .frame(width: 2.4, height: barHeight(for: index, phase: phase))
                     .opacity(isPlaying ? 0.95 : 0.45)
             }
         }
         .frame(height: maxHeight)
         .accessibilityHidden(true)
+    }
+
+    private func barHeight(for index: Int, phase: TimeInterval?) -> CGFloat {
+        let baseWeights: [Double] = [0.46, 0.88, 0.66, 0.96, 0.54, 0.78, 0.42]
+        let weight: Double
+        if let phase {
+            let speed = 3.6 + Double(index) * 0.75
+            let offset = Double(index) * 1.15
+            let wave = 0.5 + 0.5 * sin(phase * speed + offset)
+            weight = 0.24 + 0.76 * wave
+        } else {
+            weight = isPlaying ? baseWeights[index % baseWeights.count] : 0.26
+        }
+        return max(3.5, maxHeight * CGFloat(weight))
     }
 }
