@@ -71,9 +71,16 @@ public final class InteractiveTrackingContainerView: NSView {
             removeTrackingArea(trackingArea)
         }
         let targetRect = activeTrackingRectProvider?(bounds, isFlipped) ?? bounds
+        var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeAlways]
+        if let win = window {
+            let localMouse = convert(win.mouseLocationOutsideOfEventStream, from: nil)
+            if targetRect.contains(localMouse) {
+                options.insert(.assumeInside)
+            }
+        }
         let area = NSTrackingArea(
             rect: targetRect,
-            options: [.mouseEnteredAndExited, .activeAlways],
+            options: options,
             owner: self,
             userInfo: nil
         )
@@ -201,6 +208,7 @@ public final class OverlayPanelController {
     private var hoverOpenTask: Task<Void, Never>?
     private var hoverExitTask: Task<Void, Never>?
     private var transitionStageTask: Task<Void, Never>?
+    private var lastCollapseStartedAt: ContinuousClock.Instant?
 
     nonisolated(unsafe) private var outsideClickMonitor: Any?
     nonisolated(unsafe) private var localKeyMonitor: Any?
@@ -324,6 +332,7 @@ public final class OverlayPanelController {
         cancelHoverTasks()
         transitionStageTask?.cancel()
         transitionStageTask = nil
+        lastCollapseStartedAt = nil
 
         let wasExpanded = shellState.isExpanded
         haptics.isEnabled = preferences.isHapticsEnabled
@@ -390,6 +399,7 @@ public final class OverlayPanelController {
         }
 
         shellState.isExpanded = false
+        lastCollapseStartedAt = ContinuousClock.now
         onExpandedChanged?(false)
 
         let reduceMotion = accessibility.reduceMotion
@@ -488,8 +498,22 @@ public final class OverlayPanelController {
     private func handlePointerEntered() {
         hoverExitTask?.cancel()
         hoverExitTask = nil
-        // Allow reversing an in-progress collapse immediately without waiting.
+        // Allow reversing an in-progress collapse immediately without waiting for hoverOpenDelay.
         guard !shellState.isExpanded else { return }
+
+        let isCollapsingMidFlight: Bool
+        if shellState.isShellExpanded {
+            isCollapsingMidFlight = true
+        } else if let lastCollapseStartedAt {
+            isCollapsingMidFlight = lastCollapseStartedAt.duration(to: ContinuousClock.now) < .milliseconds(350)
+        } else {
+            isCollapsingMidFlight = false
+        }
+
+        if isCollapsingMidFlight {
+            expand(reason: .hover)
+            return
+        }
 
         hoverOpenTask?.cancel()
         let delayNanos = UInt64(preferences.hoverOpenDelay * 1_000_000_000)

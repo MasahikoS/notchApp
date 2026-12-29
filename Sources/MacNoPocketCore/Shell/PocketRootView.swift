@@ -81,7 +81,7 @@ public struct PocketRootView: View {
                 nonNotchedStyle: preferences.nonNotchedCollapsedStyle
             )
             .frame(width: triggerRect.width, height: triggerRect.height)
-            .background(Color.black.opacity(0.002))
+            .background(Color.black.opacity(0.005))
             .opacity(state.isShellExpanded ? 0.0 : 1.0)
             .animation(
                 state.isShellExpanded

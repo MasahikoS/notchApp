@@ -44,6 +44,7 @@ public struct PocketTabBarView: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -116,7 +117,6 @@ public struct PocketTabBarView: View {
                     }
                 }
             }
-            .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
             .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
             .contentShape(Capsule())
         }
