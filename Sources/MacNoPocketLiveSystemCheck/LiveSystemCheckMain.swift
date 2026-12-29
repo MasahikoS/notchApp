@@ -210,7 +210,6 @@ enum LiveSystemCheckMain {
         // 6. WeatherStore default OFF, zero-network guarantee, Open-Meteo JSON parsing, and TTL cache
         log("STEP 6: WeatherStore (default OFF & parser & TTL cache)")
         let weatherSuite = "MacNoPocketLiveSystemCheck.Weather.\(UUID().uuidString)"
-        let weatherDefaults = UserDefaults(suiteName: weatherSuite) ?? .standard
         final class LockedDateBox: @unchecked Sendable {
             private let lock = NSLock()
             private var current: Date
@@ -244,8 +243,9 @@ enum LiveSystemCheckMain {
         }
         let fetchCounter = FetchCounter()
         let weatherStore = await MainActor.run {
-            WeatherStore(
-                defaults: weatherDefaults,
+            let defaults = UserDefaults(suiteName: weatherSuite) ?? .standard
+            return WeatherStore(
+                defaults: defaults,
                 clock: { weatherClock.get() },
                 fetcher: { query in
                     _ = fetchCounter.increment()
@@ -292,7 +292,7 @@ enum LiveSystemCheckMain {
             parsedForecast?.formattedTemperature == "19°C" && parsedForecast?.conditionDescription == "晴れ時々くもり",
             "OpenMeteoWeatherClient parses forecast JSON & WMO weather code accurately"
         )
-        weatherDefaults.removePersistentDomain(forName: weatherSuite)
+        UserDefaults.standard.removePersistentDomain(forName: weatherSuite)
 
         // 7. PowerEfficiencyMonitor coalescing math
         log("STEP 7: PowerEfficiencyMonitor coalescing parameters")
