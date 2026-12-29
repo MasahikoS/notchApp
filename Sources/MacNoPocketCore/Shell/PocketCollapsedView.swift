@@ -65,9 +65,11 @@ public struct PocketCollapsedView: View {
                 Text(status.focusRemainingText ?? "--:--")
                     .font(DesignTokens.timerCompactFont)
                     .foregroundStyle(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.primaryText.opacity(0.78))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, DesignTokens.s8)
+            .padding(.trailing, 6)
 
             // Center spacer matches the physical hardware notch width.
             Color.clear
@@ -83,9 +85,9 @@ public struct PocketCollapsedView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, DesignTokens.s8)
+            .padding(.leading, 6)
         }
-        .padding(.horizontal, DesignTokens.collapsedNotchShoulderRadius + DesignTokens.s4)
+        .padding(.horizontal, DesignTokens.collapsedNotchShoulderRadius + 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

@@ -38,7 +38,7 @@ public enum DesignTokens {
     /// Height of the integrated top header strip on non-notched floating-pill displays.
     public static let floatingExpandedHeaderHeight: CGFloat = 32
 
-    public static let collapsedNotchWingWidth: CGFloat = 54
+    public static let collapsedNotchWingWidth: CGFloat = 68
     public static let collapsedNotchMinHeight: CGFloat = 34
 
     public static let innerCardPadding: CGFloat = 10

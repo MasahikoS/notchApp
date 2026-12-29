@@ -223,7 +223,7 @@ public struct MediaModuleView: View {
             GeometryReader { proxy in
                 let width = max(1, proxy.size.width)
                 let barHeight: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 6 : 4
-                let knobDiameter: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 11 : 0
+                let knobDiameter: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 11 : 7
                 let clamped = min(1, max(0, liveFraction))
 
                 ZStack(alignment: .leading) {
@@ -242,13 +242,11 @@ public struct MediaModuleView: View {
                         .frame(width: max(barHeight, width * clamped), height: barHeight)
                         .shadow(color: palette.glow.opacity(0.45), radius: 4, y: 0)
 
-                    if knobDiameter > 0 {
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: knobDiameter, height: knobDiameter)
-                            .shadow(color: palette.glow.opacity(0.65), radius: 4)
-                            .offset(x: max(0, min(width - knobDiameter, width * clamped - knobDiameter / 2)))
-                    }
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: knobDiameter, height: knobDiameter)
+                        .shadow(color: palette.glow.opacity(0.75), radius: 4)
+                        .offset(x: max(0, min(width - knobDiameter, width * clamped - knobDiameter / 2)))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .contentShape(Rectangle())
@@ -317,23 +315,23 @@ public struct MediaModuleView: View {
                     .foregroundStyle(store.palette.primary)
                 Text(current?.name ?? "出力先")
                     .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.secondaryText)
+                    .foregroundStyle(DesignTokens.primaryText.opacity(0.92))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.07))
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
-            )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            Capsule()
+                .fill(Color.white.opacity(increaseContrast ? 0.16 : 0.09))
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(increaseContrast ? 0.28 : 0.16), lineWidth: 0.65)
+        )
         .help("音声出力先を切り替え（CoreAudio 公開 API）")
     }
 

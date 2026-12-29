@@ -78,12 +78,12 @@ public struct PocketFocusDevCardView: View {
                         .fill(event?.state.accentColor ?? DesignTokens.devBlue.opacity(0.65))
                         .frame(width: 5.5, height: 5.5)
                     Text(event?.state.localizedLabel ?? "待機中")
-                        .font(DesignTokens.microFont)
-                        .foregroundStyle(event?.state.accentColor ?? DesignTokens.devBlue)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(event?.state.isActive == true ? Color(red: 0.64, green: 0.85, blue: 1.0) : (event?.state.accentColor ?? DesignTokens.devBlue))
                     Spacer(minLength: 0)
                     Text(event?.source ?? event?.title ?? "AI / IDE —")
                         .font(DesignTokens.microFont)
-                        .foregroundStyle(DesignTokens.secondaryText)
+                        .foregroundStyle(DesignTokens.primaryText.opacity(0.90))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -91,12 +91,18 @@ public struct PocketFocusDevCardView: View {
                 .padding(.vertical, 5)
                 .background(
                     Capsule()
-                        .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                        .fill(
+                            event?.state.isActive == true
+                                ? DesignTokens.devBlue.opacity(increaseContrast ? 0.30 : 0.22)
+                                : Color.white.opacity(increaseContrast ? 0.12 : 0.07)
+                        )
                 )
                 .overlay(
                     Capsule()
                         .strokeBorder(
-                            Color.white.opacity(increaseContrast ? 0.28 : 0.12),
+                            event?.state.isActive == true
+                                ? DesignTokens.devBlue.opacity(0.45)
+                                : Color.white.opacity(increaseContrast ? 0.28 : 0.12),
                             lineWidth: 0.65
                         )
                 )
