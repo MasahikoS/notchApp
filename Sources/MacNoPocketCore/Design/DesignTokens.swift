@@ -15,15 +15,15 @@ public enum DesignTokens {
 
     // MARK: - Geometry & Concentric Radii
     public static let expandedOuterRadius: CGFloat = 22
-    public static let collapsedNotchBottomRadius: CGFloat = 14
-    public static let collapsedNotchShoulderRadius: CGFloat = 10
+    public static let collapsedNotchBottomRadius: CGFloat = 11
+    public static let collapsedNotchShoulderRadius: CGFloat = 9
     public static let expandedNotchShoulderRadius: CGFloat = 14
     public static let expandedNotchStemMargin: CGFloat = 10
 
     public static let floatingPillWidth: CGFloat = 176
-    public static let floatingPillHeight: CGFloat = 32
-    public static let floatingPillCornerRadius: CGFloat = 16
-    public static let floatingPillTopOffset: CGFloat = 8
+    public static let floatingPillHeight: CGFloat = 22
+    public static let floatingPillCornerRadius: CGFloat = 11
+    public static let floatingPillTopOffset: CGFloat = 6
 
     /// Compact Dynamic Island body sizes below the notch bar (tab-adaptive).
     public static let compactExpandedBodySize = CGSize(width: 536, height: 162)
@@ -39,7 +39,7 @@ public enum DesignTokens {
     public static let floatingExpandedHeaderHeight: CGFloat = 32
 
     public static let collapsedNotchWingWidth: CGFloat = 68
-    public static let collapsedNotchMinHeight: CGFloat = 34
+    public static let collapsedNotchMinHeight: CGFloat = 24
 
     public static let innerCardPadding: CGFloat = 10
     public static let innerCardMinimumRadius: CGFloat = 10

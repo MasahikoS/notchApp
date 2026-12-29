@@ -44,6 +44,23 @@ private func runChecks() {
     expect(primaryGeo.notchHeight == 38, "Primary notch height == 38 (got \(primaryGeo.notchHeight))")
     let primaryCollapsed = primaryGeo.collapsedPanelFrame()
     expect(primaryCollapsed.maxY == 982, "Primary collapsed bar anchored flush at top bezel")
+    expect(primaryCollapsed.minY >= 982 - primaryGeo.menuBarHeight, "Primary collapsed bar never protrudes below OS status bar (minY=\(primaryCollapsed.minY), barBottom=\(982 - primaryGeo.menuBarHeight))")
+
+    // 1b. 32pt notched display (e.g. More Space scaling) must also stay strictly <= 32pt
+    let compactNotched = ScreenSnapshot(
+        displayID: 11,
+        frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+        visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 950),
+        safeAreaTop: 32,
+        auxiliaryTopLeftArea: CGRect(x: 0, y: 950, width: 656, height: 32),
+        auxiliaryTopRightArea: CGRect(x: 856, y: 950, width: 656, height: 32),
+        backingScaleFactor: 2.0,
+        isBuiltIn: true,
+        localizedName: "MacBook Pro 32pt Bar"
+    )
+    let compactNotchedGeo = NotchGeometryProvider.computeGeometry(from: compactNotched)
+    let compactCollapsed = compactNotchedGeo.collapsedPanelFrame()
+    expect(compactCollapsed.height == 32 && compactCollapsed.minY >= 950, "32pt notched collapsed bar fits flush within 32pt status bar (got height=\(compactCollapsed.height), minY=\(compactCollapsed.minY))")
 
     // 2. Secondary notched display with NEGATIVE global X coordinate
     let secondaryNotched = ScreenSnapshot(
@@ -65,7 +82,7 @@ private func runChecks() {
         expect(false, "Negative-X notched display must resolve as .notched")
     }
 
-    // 3. Non-notched external display -> Floating Pill with exact 8pt offset below menu bar
+    // 3. Non-notched external display -> Collapsed pill strictly inside 24pt OS menu bar (zero downward protrusion)
     let externalFlat = ScreenSnapshot(
         displayID: 3,
         frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
@@ -80,7 +97,7 @@ private func runChecks() {
     let flatGeo = NotchGeometryProvider.computeGeometry(from: externalFlat)
     expect(!flatGeo.isNotched, "External display without auxiliary areas detected as non-notched")
     let pillFrame = flatGeo.collapsedPanelFrame()
-    expect(pillFrame.maxY == 1440 - 24 - DesignTokens.floatingPillTopOffset, "Floating pill sits exactly 8pt below 24pt menu bar (got maxY=\(pillFrame.maxY))")
+    expect(pillFrame.maxY <= 1440 && pillFrame.minY >= 1416, "Non-notched collapsed pill stays strictly within 24pt OS status bar (minY=\(pillFrame.minY), maxY=\(pillFrame.maxY))")
     expect(pillFrame.midX == 1280, "Floating pill centered horizontally on screen")
 
     // 4. HapticsService cooldown & disable toggle

@@ -133,6 +133,8 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
     }
 
     /// Global AppKit frame for the resting (collapsed) overlay panel.
+    /// Strictly stays within the OS menu bar height on both notched and non-notched displays
+    /// so it never protrudes downward over app windows while collapsed.
     public func collapsedPanelFrame(
         wingWidth: CGFloat = DesignTokens.collapsedNotchWingWidth
     ) -> CGRect {
@@ -141,16 +143,19 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
             let shoulder = DesignTokens.collapsedNotchShoulderRadius
             let desiredWidth = notchRect.width + 2 * wingWidth + 2 * shoulder
             let clampedWidth = min(desiredWidth, max(notchRect.width + 64, screenFrame.width - DesignTokens.s48))
-            let height = max(notchRect.height, DesignTokens.collapsedNotchMinHeight)
+            let barCap = menuBarHeight > 0 ? menuBarHeight : notchRect.height
+            let height = max(20, min(notchRect.height, barCap))
             let x = clampX(centerX: notchRect.midX, width: clampedWidth, margin: DesignTokens.s8)
             let y = screenFrame.maxY - height
             return CGRect(x: round(x), y: round(y), width: round(clampedWidth), height: round(height))
 
         case .floatingPill:
+            let effectiveBarHeight = menuBarHeight > 0 ? menuBarHeight : DesignTokens.collapsedNotchMinHeight
+            let verticalInset: CGFloat = effectiveBarHeight >= 24 ? 2 : 1
+            let height = min(DesignTokens.floatingPillHeight, max(18, effectiveBarHeight - verticalInset * 2))
             let width = min(DesignTokens.floatingPillWidth, max(140, screenFrame.width - DesignTokens.s48))
-            let height = DesignTokens.floatingPillHeight
             let x = clampX(centerX: screenFrame.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - menuBarHeight - DesignTokens.floatingPillTopOffset - height
+            let y = screenFrame.maxY - effectiveBarHeight + floor((effectiveBarHeight - height) / 2)
             return CGRect(x: round(x), y: round(y), width: round(width), height: round(height))
         }
     }

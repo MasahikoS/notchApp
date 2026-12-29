@@ -1126,8 +1126,9 @@ private struct RestingComparisonPreview: View {
             localizedName: "External Display"
         )
         let geo = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geo.collapsedPanelFrame().size
-        let topOffset = menuBarHeight + DesignTokens.floatingPillTopOffset
+        let collapsedFrame = geo.collapsedPanelFrame()
+        let panelSize = collapsedFrame.size
+        let topOffset = screenSize.height - collapsedFrame.maxY
         let silhouette = OverlaySilhouetteShape(
             isNotched: false,
             isExpanded: false,
@@ -1138,7 +1139,7 @@ private struct RestingComparisonPreview: View {
         )
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ノッチなし（外部ディスプレイ・メニューバー下 8pt 浮遊ピル・集中進捗バー付き）")
+            Text("ノッチなし（外部ディスプレイ・ステータスバー内に完全格納・下側にはみ出しなし）")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.90))
 

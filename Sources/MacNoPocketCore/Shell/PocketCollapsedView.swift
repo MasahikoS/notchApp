@@ -31,18 +31,20 @@ public struct PocketCollapsedView: View {
                     GeometryReader { proxy in
                         let horizontalInset = geometry.isNotched
                             ? DesignTokens.collapsedNotchShoulderRadius + 10
-                            : 14
+                            : 12
+                        let barHeight: CGFloat = geometry.isNotched ? 2 : 1.5
+                        let bottomPad: CGFloat = geometry.isNotched ? 1.5 : 1
                         let trackWidth = max(0, proxy.size.width - horizontalInset * 2)
                         ZStack(alignment: .leading) {
                             Capsule()
                                 .fill(Color.white.opacity(0.10))
-                                .frame(width: trackWidth, height: 2)
+                                .frame(width: trackWidth, height: barHeight)
                             Capsule()
                                 .fill(DesignTokens.focusAmber.opacity(0.92))
-                                .frame(width: trackWidth * min(1, max(0, progress)), height: 2)
+                                .frame(width: trackWidth * min(1, max(0, progress)), height: barHeight)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 2)
+                        .padding(.bottom, bottomPad)
                     }
                     .allowsHitTesting(false)
                 }
@@ -51,7 +53,7 @@ public struct PocketCollapsedView: View {
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .accessibilityLabel("Macのポケット")
-        .accessibilityHint(geometry.isNotched ? "クリックまたはカーソルを合わせるとノッチから展開します" : "クリックまたはカーソルを合わせると浮遊ピルから展開します")
+        .accessibilityHint(geometry.isNotched ? "クリックまたはカーソルを合わせるとノッチから展開します" : "クリックまたはカーソルを合わせるとステータスバー中央から展開します")
         .accessibilityValue(status.focusRemainingText.map { "折りたたみ状態、集中残り \($0)" } ?? "折りたたみ状態")
     }
 
@@ -77,7 +79,7 @@ public struct PocketCollapsedView: View {
 
             // Right wing: dev activity dot (if running) + static minimal purple audio glyph
             HStack(spacing: 5) {
-                StaticMiniWaveform(isActive: status.isMediaPlaying)
+                StaticMiniWaveform(isActive: status.isMediaPlaying, compact: false)
                 if status.isDevRunning {
                     Circle()
                         .fill(DesignTokens.devBlue)
@@ -92,13 +94,13 @@ public struct PocketCollapsedView: View {
     }
 
     private var floatingPillContent: some View {
-        HStack(spacing: DesignTokens.s8) {
+        HStack(spacing: 6) {
             Circle()
                 .fill(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.focusAmber.opacity(0.75))
-                .frame(width: 6, height: 6)
+                .frame(width: 5, height: 5)
 
             Text(status.focusRemainingText ?? status.mediaShortTitle ?? "ポケット")
-                .font(status.focusRemainingText != nil ? DesignTokens.timerCompactFont : DesignTokens.captionFont)
+                .font(status.focusRemainingText != nil ? DesignTokens.timerCompactFont : DesignTokens.microFont)
                 .foregroundStyle(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.primaryText.opacity(0.84))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -108,12 +110,12 @@ public struct PocketCollapsedView: View {
             if status.isDevRunning {
                 Circle()
                     .fill(DesignTokens.devBlue)
-                    .frame(width: 5.5, height: 5.5)
+                    .frame(width: 5, height: 5)
             }
 
-            StaticMiniWaveform(isActive: status.isMediaPlaying)
+            StaticMiniWaveform(isActive: status.isMediaPlaying, compact: true)
         }
-        .padding(.horizontal, DesignTokens.s12)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -121,11 +123,16 @@ public struct PocketCollapsedView: View {
 /// Static 5-bar purple waveform emblem representing the Media module slot without idle CPU draw.
 private struct StaticMiniWaveform: View {
     let isActive: Bool
-    private let activeHeights: [CGFloat] = [5, 11, 8, 13, 6]
-    private let idleHeights: [CGFloat] = [4, 7, 5, 8, 4]
+    var compact: Bool = false
+
+    private var heights: [CGFloat] {
+        if compact {
+            return isActive ? [4, 8, 6, 10, 5] : [3, 6, 4, 7, 3]
+        }
+        return isActive ? [5, 11, 8, 13, 6] : [4, 7, 5, 8, 4]
+    }
 
     var body: some View {
-        let heights = isActive ? activeHeights : idleHeights
         HStack(spacing: 2) {
             ForEach(Array(heights.enumerated()), id: \.offset) { _, h in
                 Capsule()
