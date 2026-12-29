@@ -189,7 +189,8 @@ public final class CalendarStore {
         isPreviewMode = false
         errorMessage = nil
         do {
-            let granted = try await eventStore.requestFullAccessToEvents()
+            let granted = try await Self.requestFullAccessNonisolated()
+            eventStore.reset()
             refreshAuthorizationStatusOnly()
             if granted || authState == .authorized {
                 fetchUpcomingEvents()
@@ -198,6 +199,11 @@ public final class CalendarStore {
             errorMessage = error.localizedDescription
             refreshAuthorizationStatusOnly()
         }
+    }
+
+    nonisolated private static func requestFullAccessNonisolated() async throws -> Bool {
+        let localStore = EKEventStore()
+        return try await localStore.requestFullAccessToEvents()
     }
 
     public func fetchUpcomingEvents(now: Date = Date()) {

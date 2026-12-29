@@ -288,26 +288,36 @@ private struct MacOS15TranslationRunner: ViewModifier {
                     configuration = TranslationSession.Configuration(source: source, target: target)
                 }
             }
-            .translationTask(configuration) { session in
-                let input = await MainActor.run { store.transcript.trimmingCharacters(in: .whitespacesAndNewlines) }
-                guard !input.isEmpty else {
-                    await MainActor.run { store.isTranslating = false }
-                    return
+            .translationTask(configuration, action: Self.makeTranslationAction(store: store))
+    }
+
+    nonisolated private static func makeTranslationAction(
+        store: VoiceStore
+    ) -> @Sendable (TranslationSession) async -> Void {
+        { session in
+            let input = await MainActor.run {
+                store.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !input.isEmpty else {
+                await MainActor.run { store.isTranslating = false }
+                return
+            }
+            do {
+                let response = try await session.translate(input)
+                let translated = response.targetText
+                await MainActor.run {
+                    store.translatedText = translated
+                    store.translationStatusMessage = nil
+                    store.isTranslating = false
                 }
-                do {
-                    let response = try await session.translate(input)
-                    await MainActor.run {
-                        store.translatedText = response.targetText
-                        store.translationStatusMessage = nil
-                        store.isTranslating = false
-                    }
-                } catch {
-                    await MainActor.run {
-                        store.isTranslating = false
-                        store.translationStatusMessage = "ローカル翻訳に失敗しました（言語パック未導入の可能性）。「システム設定 → 一般 → 言語と地域 → 翻訳言語」で日本語／英語をダウンロードしてください。詳細: \(error.localizedDescription)"
-                    }
+            } catch {
+                let detail = error.localizedDescription
+                await MainActor.run {
+                    store.isTranslating = false
+                    store.translationStatusMessage = "ローカル翻訳に失敗しました（言語パック未導入の可能性）。「システム設定 → 一般 → 言語と地域 → 翻訳言語」で日本語／英語をダウンロードしてください。詳細: \(detail)"
                 }
             }
+        }
     }
 }
 #endif
