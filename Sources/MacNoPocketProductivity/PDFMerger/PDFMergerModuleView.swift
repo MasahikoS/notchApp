@@ -24,32 +24,28 @@ public struct PDFMergerModuleView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.s8) {
-            HStack(spacing: DesignTokens.s8) {
-                Button {
-                    let urls = FileDialogHelper.pickFiles(
-                        shellState: shellState,
-                        allowedContentTypes: [.pdf, .image],
-                        allowsMultipleSelection: true,
-                        title: "結合する PDF / 画像を選択"
-                    )
-                    store.addFiles(urls)
-                } label: {
-                    Label("PDF・画像を追加", systemImage: "plus")
-                        .font(DesignTokens.microFont)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Spacer(minLength: 0)
-
-                if !store.items.isEmpty {
-                    Text("合計 \(store.totalPageCount) ページ")
-                        .font(DesignTokens.microFont.monospacedDigit())
-                        .foregroundStyle(DesignTokens.toolsCyan)
-                }
+        PocketModulePageTemplate {
+            Button {
+                let urls = FileDialogHelper.pickFiles(
+                    shellState: shellState,
+                    allowedContentTypes: [.pdf, .image],
+                    allowsMultipleSelection: true,
+                    title: "結合する PDF / 画像を選択"
+                )
+                store.addFiles(urls)
+            } label: {
+                Label("PDF・画像を追加", systemImage: "plus")
             }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
+            Spacer(minLength: 0)
+
+            if !store.items.isEmpty {
+                Text("合計 \(store.totalPageCount) ページ")
+                    .font(DesignTokens.microFont.monospacedDigit())
+                    .foregroundStyle(DesignTokens.toolsCyan)
+            }
+        } content: {
             if store.viewState == .loading {
                 ModuleStateView(
                     state: .loading,
@@ -74,67 +70,65 @@ public struct PDFMergerModuleView: View {
                 ModuleStateView(
                     state: .empty,
                     title: "PDF 結合（PDFKit）",
-                    message: "複数の PDF や画像をドロップ／追加し、ドラッグで順番を入れ替えて単一 PDF に書き出せます。元ファイルは変更しません。",
+                    message: "複数の PDF や画像をドロップ／追加し、順番を入れ替えて単一 PDF に書き出せます。",
                     systemImage: "doc.append",
                     accentColor: DesignTokens.toolsCyan
                 )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: DesignTokens.s4) {
-                        ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
-                            itemRow(item, index: index)
-                                .onDrag {
-                                    draggedItemID = item.id
-                                    return NSItemProvider(object: item.id.uuidString as NSString)
-                                }
-                                .onDrop(of: [.plainText], delegate: PDFReorderDropDelegate(
-                                    targetID: item.id,
-                                    draggedItemID: $draggedItemID,
-                                    store: store,
-                                    reduceMotion: reduceMotion
-                                ))
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                HStack(spacing: DesignTokens.s8) {
-                    if let result = store.lastResult {
-                        Text("\(result.totalPageCount)p 保存完了")
-                            .font(DesignTokens.microFont.monospacedDigit())
-                            .foregroundStyle(DesignTokens.shelfMint)
-                        Button("Finder") {
-                            store.revealLastResultInFinder()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Button("クリア") {
-                        store.clear()
-                    }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-
-                    Button("結合して保存…") {
-                        if let outputURL = FileDialogHelper.savePDF(shellState: shellState) {
-                            Task {
-                                await store.mergeAndSave(to: outputURL)
-                                onFeedback()
+                VStack(spacing: DesignTokens.s8) {
+                    ScrollView {
+                        LazyVStack(spacing: DesignTokens.s4) {
+                            ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
+                                itemRow(item, index: index)
+                                    .onDrag {
+                                        draggedItemID = item.id
+                                        return NSItemProvider(object: item.id.uuidString as NSString)
+                                    }
+                                    .onDrop(of: [.plainText], delegate: PDFReorderDropDelegate(
+                                        targetID: item.id,
+                                        draggedItemID: $draggedItemID,
+                                        store: store,
+                                        reduceMotion: reduceMotion
+                                    ))
                             }
                         }
                     }
-                    .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                    .scrollIndicators(.hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    HStack(spacing: DesignTokens.s8) {
+                        if let result = store.lastResult {
+                            Text("\(result.totalPageCount)p 保存完了")
+                                .font(DesignTokens.microFont.monospacedDigit())
+                                .foregroundStyle(DesignTokens.shelfMint)
+                            Button("Finder") {
+                                store.revealLastResultInFinder()
+                            }
+                            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+                        }
+
+                        Spacer(minLength: 0)
+
+                        Button("クリア") {
+                            store.clear()
+                        }
+                        .buttonStyle(.plain)
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.tertiaryText)
+
+                        Button("結合して保存…") {
+                            if let outputURL = FileDialogHelper.savePDF(shellState: shellState) {
+                                Task {
+                                    await store.mergeAndSave(to: outputURL)
+                                    onFeedback()
+                                }
+                            }
+                        }
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                    }
                 }
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleFileDrop(providers)
         }
@@ -194,7 +188,7 @@ public struct PDFMergerModuleView: View {
         .padding(.vertical, 4)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
     }
 

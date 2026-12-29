@@ -26,59 +26,48 @@ public struct OCRModuleView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.s8) {
-            HStack(spacing: DesignTokens.s8) {
-                Button {
-                    if let url = FileDialogHelper.pickFiles(
-                        shellState: shellState,
-                        allowedContentTypes: [.image],
-                        allowsMultipleSelection: false,
-                        title: "OCR する画像を選択"
-                    ).first {
-                        Task { await store.recognize(url: url) }
-                    }
-                } label: {
-                    Label("画像を選択", systemImage: "photo")
-                        .font(DesignTokens.microFont)
+        PocketModulePageTemplate {
+            Button {
+                if let url = FileDialogHelper.pickFiles(
+                    shellState: shellState,
+                    allowedContentTypes: [.image],
+                    allowsMultipleSelection: false,
+                    title: "OCR する画像を選択"
+                ).first {
+                    Task { await store.recognize(url: url) }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button {
-                    Task { await store.recognizeFromClipboard() }
-                } label: {
-                    Label("クリップボード", systemImage: "doc.on.clipboard")
-                        .font(DesignTokens.microFont)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button {
-                    Task { await store.captureRegionAndRecognize(shellState: shellState) }
-                } label: {
-                    Label("領域キャプチャ", systemImage: "viewfinder")
-                        .font(DesignTokens.microFont)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Spacer(minLength: 0)
-
-                if !store.extractedText.isEmpty {
-                    Button("クリア") {
-                        store.clear()
-                    }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                }
+            } label: {
+                Label("画像を選択", systemImage: "photo")
             }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
+            Button {
+                Task { await store.recognizeFromClipboard() }
+            } label: {
+                Label("クリップボード", systemImage: "doc.on.clipboard")
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+
+            Button {
+                Task { await store.captureRegionAndRecognize(shellState: shellState) }
+            } label: {
+                Label("領域キャプチャ", systemImage: "viewfinder")
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+
+            Spacer(minLength: 0)
+
+            if !store.extractedText.isEmpty {
+                Button("クリア") {
+                    store.clear()
+                }
+                .buttonStyle(.plain)
+                .font(DesignTokens.microFont)
+                .foregroundStyle(DesignTokens.tertiaryText)
+            }
+        } content: {
             contentArea
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onChange(of: isEditorFocused) { _, focused in
             shellState.isTextInputActive = focused
         }
@@ -128,23 +117,27 @@ public struct OCRModuleView: View {
                 ModuleStateView(
                     state: .empty,
                     title: "OCR（端末内文字認識）",
-                    message: "画像をドロップ／選択するか、明示操作で画面領域をキャプチャして日本語・英語テキストを抽出します。",
+                    message: "画像をドロップ／選択するか、画面領域をキャプチャして日本語・英語を抽出します。",
                     systemImage: "text.viewfinder",
                     accentColor: DesignTokens.toolsCyan
                 )
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: DesignTokens.s8) {
                     TextEditor(text: $store.extractedText)
                         .font(DesignTokens.bodyFont)
                         .scrollContentBackground(.hidden)
                         .padding(6)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
                         )
                         .focused($isEditorFocused)
 
-                    HStack {
+                    HStack(spacing: DesignTokens.s8) {
                         Text(store.sourceDescription)
                             .font(DesignTokens.microFont)
                             .foregroundStyle(DesignTokens.tertiaryText)
@@ -154,8 +147,7 @@ public struct OCRModuleView: View {
                             onSaveAsSnippet(store.extractedText)
                             onFeedback()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
                         Button("コピー") {
                             store.copyExtractedText()

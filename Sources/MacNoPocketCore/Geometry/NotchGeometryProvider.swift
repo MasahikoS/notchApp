@@ -81,6 +81,10 @@ public struct ScreenSnapshot: Equatable, Sendable {
 }
 
 /// Resolved notch or floating-pill geometry in global AppKit screen coordinates (bottom-left origin).
+///
+/// All hit rects (`collapsedGlobalHitRect`, `expandedGlobalHitRect`) use the exact same global
+/// bottom-left coordinate space as `NSEvent.mouseLocation`, `screen.frame`, `auxiliaryTopLeftArea`,
+/// and `auxiliaryTopRightArea` so multi-monitor and negative-X setups never drift.
 public struct NotchDisplayGeometry: Equatable, Sendable {
     public let displayID: CGDirectDisplayID
     public let displayName: String
@@ -123,6 +127,11 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         return 0
     }
 
+    private var anchorCenterX: CGFloat {
+        if case .notched(let rect) = presentationMode { return rect.midX }
+        return screenFrame.midX
+    }
+
     public var summaryLabel: String {
         switch presentationMode {
         case .notched(let rect):
@@ -132,30 +141,28 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
-    /// Effective OS menu bar height used as a hard ceiling for collapsed triggers.
+    /// Effective OS menu bar height used as a hard ceiling for collapsed triggers and top clearance.
     public var effectiveMenuBarHeight: CGFloat {
         switch presentationMode {
         case .notched(let rect):
             let cap = menuBarHeight > 0 ? menuBarHeight : rect.height
-            return max(20, min(rect.height, cap))
+            return max(20, max(rect.height, cap))
         case .floatingPill:
             return menuBarHeight > 0 ? menuBarHeight : DesignTokens.collapsedNotchMinHeight
         }
     }
 
-    /// Top Safe Inset shared by ALL tabs so content can never intrude into the physical hardware notch.
+    /// Top Safe Inset shared by ALL tabs so content can never intrude into the physical hardware notch or menu bar.
     public func topSafeInset() -> CGFloat {
         switch presentationMode {
         case .notched(let notchRect):
-            return notchRect.height + DesignTokens.expandedTopNotchExtraClearance
+            return max(notchRect.height, effectiveMenuBarHeight) + DesignTokens.expandedTopNotchExtraClearance
         case .floatingPill:
             return DesignTokens.s8
         }
     }
 
-    /// Global AppKit frame for the resting (collapsed) hit/trigger region.
-    /// - Notched displays: strictly equals the physical notch rectangle (zero visible UI, zero protruding wings).
-    /// - Non-notched displays: centered minimal trigger inside the OS menu bar height (zero downward protrusion).
+    /// Exact physical notch rect (zero wings) on notched displays, or centered menu-bar trigger on non-notched displays.
     public func collapsedPanelFrame(
         wingWidth: CGFloat = DesignTokens.collapsedNotchWingWidth
     ) -> CGRect {
@@ -163,7 +170,7 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         case .notched(let notchRect):
             let width = max(48, notchRect.width + max(0, wingWidth) * 2)
             let clampedWidth = min(width, max(notchRect.width, screenFrame.width - DesignTokens.s48))
-            let height = effectiveMenuBarHeight
+            let height = notchRect.height
             let x = clampX(centerX: notchRect.midX, width: clampedWidth, margin: DesignTokens.s8)
             let y = screenFrame.maxY - height
             return CGRect(x: round(x), y: round(y), width: round(clampedWidth), height: round(height))
@@ -177,8 +184,87 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
-    /// Single unified fixed AppKit frame for the permanently mounted NSPanel.
-    /// Anchored flush to the top-center of the screen so inner SwiftUI glass expands strictly downward.
+    /// Strict collapsed hover trigger rectangle in GLOBAL AppKit coordinates (bottom-left origin),
+    /// matching `NSEvent.mouseLocation` directly with at most 0–2pt tolerance.
+    public func collapsedGlobalHitRect(tolerance: CGFloat = 1.0) -> CGRect {
+        let t = min(2.0, max(0.0, tolerance))
+        switch presentationMode {
+        case .notched(let notchRect):
+            let minX = max(screenFrame.minX, notchRect.minX - t)
+            let maxX = min(screenFrame.maxX, notchRect.maxX + t)
+            let minY = max(screenFrame.maxY - effectiveMenuBarHeight, notchRect.minY - t)
+            let maxY = screenFrame.maxY
+            return CGRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
+
+        case .floatingPill:
+            let trigger = collapsedPanelFrame(wingWidth: 0)
+            let minX = max(screenFrame.minX, trigger.minX - t)
+            let maxX = min(screenFrame.maxX, trigger.maxX + t)
+            return CGRect(x: minX, y: trigger.minY, width: max(0, maxX - minX), height: trigger.height)
+        }
+    }
+
+    /// Size of the visible expanded black Dynamic Island card (excludes transparent overshoot margins).
+    public func expandedCardSize(
+        contentSize: CGSize = DesignTokens.unifiedExpandedBodySize
+    ) -> CGSize {
+        let maxBodyHeight = max(140, visibleFrame.height - DesignTokens.s48)
+        let headerOverhead = topSafeInset() + DesignTokens.tabBarHeight + DesignTokens.s8 + DesignTokens.expandedBottomPadding
+
+        switch presentationMode {
+        case .notched:
+            let ear = DesignTokens.expandedNotchShoulderRadius
+            let desiredWidth = contentSize.width + 2 * ear
+            let width = min(desiredWidth, max(320, screenFrame.width - DesignTokens.s48))
+            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead))
+            return CGSize(width: round(width), height: round(headerOverhead + bodyHeight))
+
+        case .floatingPill:
+            let width = min(contentSize.width, max(320, screenFrame.width - DesignTokens.s48))
+            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead - DesignTokens.nonNotchedFloatingGap))
+            return CGSize(width: round(width), height: round(headerOverhead + bodyHeight))
+        }
+    }
+
+    /// Visible expanded black Dynamic Island rect in GLOBAL AppKit coordinates (bottom-left origin),
+    /// excluding transparent spring overshoot margins.
+    public func expandedGlobalHitRect(
+        contentSize: CGSize = DesignTokens.unifiedExpandedBodySize
+    ) -> CGRect {
+        let cardSize = expandedCardSize(contentSize: contentSize)
+        let topOffset = expandedCardTopOffset()
+        let cardX = round(clampX(centerX: anchorCenterX, width: cardSize.width, margin: DesignTokens.s12))
+        let cardMaxY = screenFrame.maxY - topOffset
+        return CGRect(
+            x: cardX,
+            y: round(cardMaxY - cardSize.height),
+            width: round(cardSize.width),
+            height: round(cardSize.height)
+        )
+    }
+
+    /// Returns true if a global pointer point sits inside the active expanded card, the collapsed
+    /// trigger rect, or (for non-notched displays) the narrow gap directly connecting the two.
+    public func isPointInsideExpandedInteractiveRegion(_ point: CGPoint, triggerTolerance: CGFloat = 1.0) -> Bool {
+        let card = expandedGlobalHitRect()
+        if card.contains(point) { return true }
+        let trigger = collapsedGlobalHitRect(tolerance: triggerTolerance)
+        if trigger.contains(point) { return true }
+        if !isNotched {
+            let bridge = CGRect(
+                x: trigger.minX,
+                y: card.maxY,
+                width: trigger.width,
+                height: max(0, trigger.minY - card.maxY)
+            )
+            if bridge.contains(point) { return true }
+        }
+        return false
+    }
+
+    /// Single unified fixed AppKit frame for the permanently mounted transparent NSPanel.
+    /// Includes left/right/bottom overshoot breathing room for the 0.78 expand spring while staying
+    /// flush to `screenFrame.maxY` and symmetrically centered on the physical notch.
     public func fixedPanelFrame() -> CGRect {
         expandedPanelFrame(contentSize: DesignTokens.unifiedExpandedBodySize)
     }
@@ -188,37 +274,23 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         expandedPanelFrame(contentSize: DesignTokens.expandedBodySize(for: tab))
     }
 
-    /// Global AppKit frame for the expanded overlay panel anchored at the screen top-center.
+    /// Global AppKit frame for the fixed panel including transparent overshoot margins.
     public func expandedPanelFrame(
         contentSize: CGSize = DesignTokens.expandedPanelSize
     ) -> CGRect {
-        let maxBodyHeight = max(140, visibleFrame.height - DesignTokens.s48)
-        let headerOverhead = topSafeInset() + DesignTokens.tabBarHeight + DesignTokens.s8 + DesignTokens.expandedBottomPadding
-
-        switch presentationMode {
-        case .notched(let notchRect):
-            let ear = DesignTokens.expandedNotchShoulderRadius
-            let desiredWidth = contentSize.width + 2 * ear
-            let width = min(desiredWidth, max(320, screenFrame.width - DesignTokens.s48))
-            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead))
-            let totalHeight = headerOverhead + bodyHeight
-            let x = clampX(centerX: notchRect.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - totalHeight
-            return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
-
-        case .floatingPill:
-            let barHeight = effectiveMenuBarHeight
-            let width = min(contentSize.width, max(320, screenFrame.width - DesignTokens.s48))
-            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead - DesignTokens.nonNotchedFloatingGap))
-            let cardHeight = headerOverhead + bodyHeight
-            let totalHeight = barHeight + DesignTokens.nonNotchedFloatingGap + cardHeight
-            let x = clampX(centerX: screenFrame.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - totalHeight
-            return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
-        }
+        let cardRect = expandedGlobalHitRect(contentSize: contentSize)
+        let hMargin = DesignTokens.morphOvershootHorizontalMargin
+        let bMargin = DesignTokens.morphOvershootBottomMargin
+        let minY = round(cardRect.minY - bMargin)
+        return CGRect(
+            x: round(cardRect.minX - hMargin),
+            y: minY,
+            width: round(cardRect.width + 2 * hMargin),
+            height: round(screenFrame.maxY - minY)
+        )
     }
 
-    /// Vertical top offset of the expanded glass card inside `fixedPanelFrame()` (top-left SwiftUI coords).
+    /// Vertical top offset of the expanded black card inside `fixedPanelFrame()` (top-left SwiftUI coords).
     public func expandedCardTopOffset() -> CGFloat {
         switch presentationMode {
         case .notched:
@@ -228,18 +300,16 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
-    /// Size of the expanded glass card inside `fixedPanelFrame()`.
-    public func expandedCardSize() -> CGSize {
-        let panelSize = fixedPanelFrame().size
-        switch presentationMode {
-        case .notched:
-            return panelSize
-        case .floatingPill:
-            return CGSize(
-                width: panelSize.width,
-                height: max(120, panelSize.height - effectiveMenuBarHeight - DesignTokens.nonNotchedFloatingGap)
-            )
-        }
+    /// Expanded black card rect in SwiftUI top-left coordinates inside `fixedPanelFrame()`.
+    public func expandedCardRectInPanel() -> CGRect {
+        let panel = fixedPanelFrame()
+        let card = expandedGlobalHitRect()
+        return CGRect(
+            x: round(card.minX - panel.minX),
+            y: round(panel.maxY - card.maxY),
+            width: card.width,
+            height: card.height
+        )
     }
 
     /// Inner body content height guaranteed below `topSafeInset() + tabBarHeight + s8` and above `expandedBottomPadding`.
@@ -280,9 +350,7 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
     )
 }
 
-/// Event-driven display geometry tracker.
-/// Properly converts global `auxiliaryTopLeftArea` / `auxiliaryTopRightArea` coordinates
-/// relative to `screen.frame` and handles clamshell, hot-plug, and scale changes.
+/// Event-driven display geometry tracker preserving exact global AppKit bottom-left coordinates.
 @MainActor
 public final class NotchGeometryProvider {
     public private(set) var currentGeometry: NotchDisplayGeometry
@@ -317,32 +385,33 @@ public final class NotchGeometryProvider {
         }
     }
 
-    /// Computes notch or floating-pill geometry purely from a screen snapshot.
-    /// `auxiliaryTopLeftArea` and `auxiliaryTopRightArea` are in global screen coordinates (bottom-left origin),
-    /// so offsets are always derived by subtracting `snapshot.frame.minX`.
+    /// Computes exact notch or floating-pill geometry purely in global bottom-left coordinates.
     public static func computeGeometry(from snapshot: ScreenSnapshot) -> NotchDisplayGeometry {
-        let menuBarHeight = max(0, snapshot.frame.maxY - snapshot.visibleFrame.maxY)
+        let visibleMenuBarHeight = max(0, snapshot.frame.maxY - snapshot.visibleFrame.maxY)
 
         if let leftArea = snapshot.auxiliaryTopLeftArea,
            let rightArea = snapshot.auxiliaryTopRightArea {
-            let localLeftMaxX = leftArea.maxX - snapshot.frame.minX
-            let localRightMinX = rightArea.minX - snapshot.frame.minX
-            let notchWidth = localRightMinX - localLeftMaxX
-            let notchHeight = max(leftArea.height, rightArea.height, snapshot.safeAreaTop)
+            let leftMaxX = leftArea.maxX
+            let rightMinX = rightArea.minX
+            let notchWidth = rightMinX - leftMaxX
+            let auxHeight = max(leftArea.height, rightArea.height)
+            let physicalNotchHeight = snapshot.safeAreaTop > 0
+                ? min(snapshot.safeAreaTop, auxHeight)
+                : auxHeight
 
-            if notchWidth > 0, notchHeight > 0 {
+            if notchWidth > 0, physicalNotchHeight > 0 {
                 let globalNotchRect = CGRect(
-                    x: snapshot.frame.minX + localLeftMaxX,
-                    y: snapshot.frame.maxY - notchHeight,
+                    x: leftMaxX,
+                    y: snapshot.frame.maxY - physicalNotchHeight,
                     width: notchWidth,
-                    height: notchHeight
+                    height: physicalNotchHeight
                 )
                 return NotchDisplayGeometry(
                     displayID: snapshot.displayID,
                     displayName: snapshot.localizedName,
                     screenFrame: snapshot.frame,
                     visibleFrame: snapshot.visibleFrame,
-                    menuBarHeight: max(menuBarHeight, notchHeight),
+                    menuBarHeight: max(visibleMenuBarHeight, auxHeight, physicalNotchHeight),
                     backingScaleFactor: snapshot.backingScaleFactor,
                     presentationMode: .notched(notchRect: globalNotchRect)
                 )
@@ -354,7 +423,7 @@ public final class NotchGeometryProvider {
             displayName: snapshot.localizedName,
             screenFrame: snapshot.frame,
             visibleFrame: snapshot.visibleFrame,
-            menuBarHeight: menuBarHeight,
+            menuBarHeight: visibleMenuBarHeight,
             backingScaleFactor: snapshot.backingScaleFactor,
             presentationMode: .floatingPill
         )

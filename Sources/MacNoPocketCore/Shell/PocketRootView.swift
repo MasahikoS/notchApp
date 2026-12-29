@@ -23,11 +23,13 @@ public struct PocketRootActions: Sendable {
 /// Permanently mounted root view inside the fixed-frame transparent `NSPanel`.
 ///
 /// Design invariants:
-/// 1. Single persistent `GlassSurfaceView` instance (never unmounted/recreated on tab switch or collapse).
-/// 2. Top-center anchored: glass expands strictly downward from the notch / menu bar.
-/// 3. Staggered transitions: shell expands first -> content fades in (`0.06s` delay);
-///    content fades out first -> shell retracts (`0.07s` delay).
-/// 4. Completely invisible at rest on physical notched displays (zero dots, waveforms, or timers).
+/// 1. Single persistent opaque black `GlassSurfaceView` shell (zero `scaleEffect` on the outer shape).
+/// 2. True Dynamic Island morph: animates `width`, `height`, concave ear `shoulderRadius`, and
+///    `bottomCornerRadius` directly from the exact physical notch size (`notchWidth × notchHeight`).
+/// 3. Inner content stays at full card dimensions inside the clipped black silhouette, applying
+///    `opacity` + `scale` + `blur` + vertical settle on reveal/dissolve.
+/// 4. Completely invisible at rest on physical notched displays (`isShellVisible == false`).
+/// 5. `accessibilityReduceMotion`: disables all springs, scale, and blur in favor of `0.15s` fade.
 public struct PocketRootView: View {
     public let state: PocketShellState
     public let preferences: CorePreferences
@@ -59,58 +61,55 @@ public struct PocketRootView: View {
         let cardSize = geo.expandedCardSize()
         let cardTopOffset = geo.expandedCardTopOffset()
 
-        let collapsedGlassSize: CGSize = geo.isNotched
-            ? CGSize(width: geo.notchWidth, height: geo.effectiveMenuBarHeight)
-            : CGSize(width: min(120, cardSize.width), height: 18)
+        let collapsedEar: CGFloat = geo.isNotched ? DesignTokens.collapsedNotchShoulderRadius : 0
+        let expandedEar: CGFloat = geo.isNotched ? DesignTokens.expandedNotchShoulderRadius : 0
+        let collapsedSize: CGSize = geo.isNotched
+            ? CGSize(width: geo.notchWidth + 2 * collapsedEar, height: geo.notchHeight)
+            : CGSize(width: min(120, cardSize.width), height: 14)
+        let collapsedBottomRadius: CGFloat = geo.isNotched ? DesignTokens.collapsedNotchBottomRadius : 7
+        let expandedBottomRadius: CGFloat = DesignTokens.expandedOuterRadius
 
-        let activeGlassSize = state.isShellExpanded ? cardSize : collapsedGlassSize
+        let isMorphExpanded = reduceMotion || state.isShellExpanded
+        let activeSize = isMorphExpanded ? cardSize : collapsedSize
+        let activeEar = isMorphExpanded ? expandedEar : collapsedEar
+        let activeBottomRadius = isMorphExpanded ? expandedBottomRadius : collapsedBottomRadius
 
         let silhouette = OverlaySilhouetteShape(
             isNotched: geo.isNotched,
-            isExpanded: true,
+            isExpanded: isMorphExpanded,
             notchWidth: geo.notchWidth,
             notchHeight: geo.notchHeight,
-            shoulderRadius: geo.isNotched ? DesignTokens.expandedNotchShoulderRadius : 0,
-            bottomCornerRadius: DesignTokens.expandedOuterRadius
+            shoulderRadius: activeEar,
+            bottomCornerRadius: activeBottomRadius
         )
 
         ZStack(alignment: .top) {
-            // Minimal hover/drag sensor strictly bounded to the physical notch or centered menu-bar trigger.
-            PocketCollapsedView(
-                geometry: geo,
-                nonNotchedStyle: preferences.nonNotchedCollapsedStyle
-            )
-            .frame(width: triggerRect.width, height: triggerRect.height)
-            .background(Color.black.opacity(0.005))
-            .opacity(state.isShellExpanded ? 0.0 : 1.0)
-            .animation(
-                state.isShellExpanded
-                    ? MotionTokens.contentFadeOut(reduceMotion: reduceMotion)
-                    : MotionTokens.contentFadeIn(reduceMotion: reduceMotion),
-                value: state.isShellExpanded
-            )
-            .onTapGesture {
-                if !state.isExpanded {
-                    actions.onToggleExpand()
-                }
+            // Optional minimal handle on non-notched external displays only (notched displays stay Color.clear).
+            if !geo.isNotched && !state.isShellVisible {
+                PocketCollapsedView(
+                    geometry: geo,
+                    nonNotchedStyle: preferences.nonNotchedCollapsedStyle
+                )
+                .frame(width: triggerRect.width, height: triggerRect.height)
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
-            .allowsHitTesting(!state.isExpanded)
 
-            // Permanently mounted single-instance Liquid Glass / NSVisualEffectView shell.
+            // Single permanently mounted pitch-black Dynamic Island morphing shell.
             ZStack(alignment: .top) {
                 GlassSurfaceView(
                     silhouette: silhouette,
-                    nativeCornerRadius: DesignTokens.expandedOuterRadius,
+                    nativeCornerRadius: activeBottomRadius,
                     smokeIntensity: preferences.glassSmokeIntensity,
                     preferClearGlassOnTahoe: preferences.preferClearGlassOnTahoe,
                     reduceTransparency: accessibility.reduceTransparency,
                     increaseContrast: accessibility.increaseContrast,
                     isDragTargeted: state.isDraggingOverPanel
                 )
-                .frame(width: activeGlassSize.width, height: activeGlassSize.height)
+                .frame(width: activeSize.width, height: activeSize.height)
 
-                // Content keeps full expanded layout size (never squashed during retraction),
-                // masked smoothly by the animated glass silhouette.
+                // Content preserves full expanded card geometry inside the clipped black silhouette
+                // so text and buttons never squash while the shape morphs.
                 PocketExpandedShellView(
                     state: state,
                     reduceTransparency: accessibility.reduceTransparency,
@@ -123,7 +122,22 @@ public struct PocketRootView: View {
                 )
                 .frame(width: cardSize.width, height: cardSize.height, alignment: .top)
                 .opacity(state.isContentVisible ? 1.0 : 0.0)
-                .offset(y: (reduceMotion || state.isContentVisible) ? 0 : -4)
+                .scaleEffect(
+                    (reduceMotion || state.isContentVisible)
+                        ? 1.0
+                        : (state.isExpandingMotion ? 0.94 : 0.97),
+                    anchor: .top
+                )
+                .blur(
+                    radius: (reduceMotion || state.isContentVisible)
+                        ? 0
+                        : (state.isExpandingMotion ? 5 : 4)
+                )
+                .offset(
+                    y: (reduceMotion || state.isContentVisible)
+                        ? 0
+                        : (state.isExpandingMotion ? -6 : -2)
+                )
                 .animation(
                     state.isContentVisible
                         ? MotionTokens.contentFadeIn(reduceMotion: reduceMotion)
@@ -132,16 +146,22 @@ public struct PocketRootView: View {
                 )
                 .allowsHitTesting(state.isContentVisible)
             }
-            .frame(width: activeGlassSize.width, height: activeGlassSize.height, alignment: .top)
+            .frame(width: activeSize.width, height: activeSize.height, alignment: .top)
             .clipShape(silhouette)
-            .opacity(state.isShellExpanded ? 1.0 : 0.0)
+            .opacity(state.isShellVisible ? 1.0 : 0.0)
             .allowsHitTesting(state.isExpanded)
             .padding(.top, cardTopOffset)
             .animation(
-                state.isShellExpanded
-                    ? MotionTokens.expand(reduceMotion: reduceMotion)
-                    : MotionTokens.collapse(reduceMotion: reduceMotion),
+                reduceMotion
+                    ? MotionTokens.reduceMotionFade
+                    : (state.isShellExpanded
+                        ? MotionTokens.expand(reduceMotion: false)
+                        : MotionTokens.collapse(reduceMotion: false)),
                 value: state.isShellExpanded
+            )
+            .animation(
+                reduceMotion ? MotionTokens.reduceMotionFade : nil,
+                value: state.isShellVisible
             )
         }
         .frame(width: panelSize.width, height: panelSize.height, alignment: .top)

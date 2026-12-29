@@ -4,21 +4,44 @@ import Foundation
 import Observation
 import QuickLookThumbnailing
 
-/// Manages reference-only files in the Shelf (Spec §2.1).
+/// Display layout mode for the Shelf (`一時置き場`), persisted in `UserDefaults`.
+public enum ShelfViewMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case list
+    case grid
+
+    public var id: String { rawValue }
+}
+
+/// Manages reference-only files in the Shelf.
 /// Original files are NEVER moved, modified, or deleted by any operation here.
 @Observable
 @MainActor
 public final class ShelfStore {
+    private static let viewModeDefaultsKey = "MacNoPocket.shelfViewMode"
+
     public private(set) var items: [ShelfItem] = []
     public var quickLookURL: URL?
     public private(set) var thumbnails: [String: NSImage] = [:]
+    public var viewMode: ShelfViewMode {
+        didSet {
+            defaults.set(viewMode.rawValue, forKey: Self.viewModeDefaultsKey)
+        }
+    }
 
     private let storage: LocalStorageManager
+    private let defaults: UserDefaults
     private let fileName = "shelf.json"
     @ObservationIgnored nonisolated(unsafe) private var thumbnailTasks: [String: Task<Void, Never>] = [:]
 
-    public init(storage: LocalStorageManager = LocalStorageManager()) {
+    public init(
+        storage: LocalStorageManager = LocalStorageManager(),
+        defaults: UserDefaults = .standard
+    ) {
         self.storage = storage
+        self.defaults = defaults
+        let storedMode = defaults.string(forKey: Self.viewModeDefaultsKey)
+            .flatMap(ShelfViewMode.init(rawValue:)) ?? .list
+        self.viewMode = storedMode
         self.items = storage.readJSON([ShelfItem].self, named: fileName) ?? []
     }
 
@@ -83,12 +106,19 @@ public final class ShelfStore {
         persist()
     }
 
+    /// Returns cached crisp thumbnail (or loads directly for image files if not yet generated),
+    /// falling back to the system file icon.
     public func icon(for item: ShelfItem) -> NSImage {
         if let cached = thumbnails[item.filePath] {
             return cached
         }
         requestThumbnailIfNeeded(for: item)
         return NSWorkspace.shared.icon(forFile: item.filePath)
+    }
+
+    /// Injects a thumbnail image directly for deterministic headless preview rendering.
+    public func setPreviewThumbnail(_ image: NSImage, for item: ShelfItem) {
+        thumbnails[item.filePath] = image
     }
 
     public func revealInFinder(_ item: ShelfItem) {
@@ -106,7 +136,7 @@ public final class ShelfStore {
             guard !Task.isCancelled, let self else { return }
             self.thumbnailTasks.removeValue(forKey: path)
             guard let cgImage, self.items.contains(where: { $0.filePath == path }) else { return }
-            self.thumbnails[path] = NSImage(cgImage: cgImage, size: NSSize(width: 24, height: 24))
+            self.thumbnails[path] = NSImage(cgImage: cgImage, size: NSSize(width: 64, height: 64))
         }
         thumbnailTasks[path] = task
     }
@@ -115,7 +145,7 @@ public final class ShelfStore {
         await withCheckedContinuation { continuation in
             let request = QLThumbnailGenerator.Request(
                 fileAt: url,
-                size: CGSize(width: 48, height: 48),
+                size: CGSize(width: 128, height: 128),
                 scale: 2.0,
                 representationTypes: .thumbnail
             )

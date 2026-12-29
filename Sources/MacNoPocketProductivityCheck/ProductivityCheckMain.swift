@@ -96,6 +96,16 @@ enum ProductivityCheckMain {
                 "ShelfStore remove/clearAll NEVER deletes original files on disk"
             )
 
+            // 2b. ShelfStore viewMode default & UserDefaults persistence
+            let shelfPrefSuite = "MacNoPocketProductivityCheck.Shelf.\(UUID().uuidString)"
+            let shelfDefaults = UserDefaults(suiteName: shelfPrefSuite) ?? .standard
+            let shelfDefaultMode = ShelfStore(storage: storage, defaults: shelfDefaults)
+            expectLocal(shelfDefaultMode.viewMode == .list, "ShelfStore viewMode defaults to .list")
+            shelfDefaultMode.viewMode = .grid
+            let shelfReloaded = ShelfStore(storage: storage, defaults: shelfDefaults)
+            expectLocal(shelfReloaded.viewMode == .grid, "ShelfStore viewMode persists .grid across reload")
+            shelfDefaults.removePersistentDomain(forName: shelfPrefSuite)
+
             // 3. ClipboardStore opt-in default, privacy filters, and pruning
             log("STEP 3: ClipboardStore")
             let clipboard = ClipboardStore(storage: storage)

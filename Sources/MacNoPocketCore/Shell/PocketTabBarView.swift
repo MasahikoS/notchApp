@@ -113,7 +113,7 @@ public struct PocketTabBarView: View {
                             )
                     } else if isHovered {
                         Capsule()
-                            .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                            .fill(Color.white.opacity(increaseContrast ? 0.16 : 0.08))
                     }
                 }
             }
@@ -147,7 +147,7 @@ public struct PocketTabBarView: View {
                 .frame(width: 24, height: 24)
                 .background(
                     Circle()
-                        .fill(isActive ? tint.opacity(0.22) : Color.white.opacity(0.06))
+                        .fill(isActive ? tint.opacity(0.24) : Color.white.opacity(0.08))
                 )
                 .contentShape(Circle())
         }

@@ -24,12 +24,58 @@ public struct WeatherModuleView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
+        PocketModulePageTemplate {
+            if !store.settings.isEnabled {
+                Circle()
+                    .fill(DesignTokens.tertiaryText)
+                    .frame(width: 6, height: 6)
+                Text("天気（初期 OFF・通信ゼロ）")
+                    .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.secondaryText)
+                Spacer(minLength: 0)
+                Button("有効にする") {
+                    store.settings.isEnabled = true
+                    onFeedback()
+                }
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+            } else {
+                TextField("地域名（例: 東京 / Osaka）", text: $store.settings.locationQuery)
+                    .textFieldStyle(.plain)
+                    .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.primaryText)
+                    .padding(.horizontal, DesignTokens.s8)
+                    .frame(height: DesignTokens.toolbarButtonHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                    )
+                    .focused($isCityFocused)
+
+                Button("更新") {
+                    Task {
+                        await store.refreshIfNeeded(force: true)
+                        onFeedback()
+                    }
+                }
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .disabled(store.settings.trimmedLocationQuery.isEmpty || store.isLoading)
+
+                Button("OFF") {
+                    store.settings.isEnabled = false
+                    onFeedback()
+                }
+                .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+            }
+        } content: {
             if !store.settings.isEnabled {
                 ModuleStateView(
                     state: .empty,
                     title: "天気（初期 OFF・外部通信ゼロ）",
-                    message: "有効にして都市名を指定した場合のみ Open-Meteo HTTPS API から取得します（位置情報権限不要・通常 30 分／低電力モード 60 分キャッシュ）。",
+                    message: "有効にして都市名を指定した場合のみ Open-Meteo HTTPS API から取得します。",
                     systemImage: "cloud.sun",
                     accentColor: DesignTokens.toolsCyan,
                     actionTitle: "天気を有効にする"
@@ -37,116 +83,77 @@ public struct WeatherModuleView: View {
                     store.settings.isEnabled = true
                     onFeedback()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HStack(spacing: DesignTokens.s8) {
-                    TextField("地域名（例: 東京 / Osaka）", text: $store.settings.locationQuery)
-                        .textFieldStyle(.plain)
-                        .font(DesignTokens.captionFont)
-                        .foregroundStyle(DesignTokens.primaryText)
-                        .padding(.horizontal, DesignTokens.s8)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
-                        )
-                        .focused($isCityFocused)
+            } else if store.isLoading && store.snapshot == nil {
+                ModuleStateView(
+                    state: .loading,
+                    title: "天気を取得中…",
+                    message: "\(store.settings.trimmedLocationQuery) の最新予報を読み込んでいます。",
+                    systemImage: "cloud.sun",
+                    accentColor: DesignTokens.toolsCyan
+                )
+            } else if let snap = store.snapshot {
+                HStack(spacing: DesignTokens.s16) {
+                    Image(systemName: snap.systemImage)
+                        .font(.system(size: 42, weight: .medium))
+                        .foregroundStyle(DesignTokens.toolsCyan)
 
-                    Button("更新") {
-                        Task {
-                            await store.refreshIfNeeded(force: true)
-                            onFeedback()
+                    VStack(alignment: .leading, spacing: DesignTokens.s4) {
+                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.s8) {
+                            Text(snap.formattedTemperature)
+                                .font(.system(size: 28, weight: .bold).monospacedDigit())
+                                .foregroundStyle(DesignTokens.primaryText)
+                            Text(snap.conditionDescription)
+                                .font(DesignTokens.titleFont)
+                                .foregroundStyle(DesignTokens.secondaryText)
                         }
-                    }
-                    .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, compact: true))
-                    .disabled(store.settings.trimmedLocationQuery.isEmpty || store.isLoading)
-
-                    Button("OFF") {
-                        store.settings.isEnabled = false
-                        onFeedback()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                }
-
-                if store.isLoading && store.snapshot == nil {
-                    ModuleStateView(
-                        state: .loading,
-                        title: "天気を取得中…",
-                        message: "\(store.settings.trimmedLocationQuery) の最新予報を読み込んでいます。",
-                        systemImage: "cloud.sun",
-                        accentColor: DesignTokens.toolsCyan
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let snap = store.snapshot {
-                    HStack(spacing: DesignTokens.s16) {
-                        Image(systemName: snap.systemImage)
-                            .font(.system(size: 42, weight: .medium))
-                            .foregroundStyle(DesignTokens.toolsCyan)
-
-                        VStack(alignment: .leading, spacing: DesignTokens.s4) {
-                            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.s8) {
-                                Text(snap.formattedTemperature)
-                                    .font(.system(size: 28, weight: .bold).monospacedDigit())
-                                    .foregroundStyle(DesignTokens.primaryText)
-                                Text(snap.conditionDescription)
-                                    .font(DesignTokens.titleFont)
+                        HStack(spacing: DesignTokens.s12) {
+                            Text(snap.locationName)
+                                .font(DesignTokens.captionFont)
+                                .foregroundStyle(DesignTokens.primaryText)
+                            if let hl = snap.formattedHighLow {
+                                Text(hl)
+                                    .font(DesignTokens.captionFont.monospacedDigit())
                                     .foregroundStyle(DesignTokens.secondaryText)
                             }
-                            HStack(spacing: DesignTokens.s12) {
-                                Text(snap.locationName)
-                                    .font(DesignTokens.captionFont)
-                                    .foregroundStyle(DesignTokens.primaryText)
-                                if let hl = snap.formattedHighLow {
-                                    Text(hl)
-                                        .font(DesignTokens.captionFont.monospacedDigit())
-                                        .foregroundStyle(DesignTokens.secondaryText)
-                                }
-                                if let apparent = snap.apparentTemperatureCelsius {
-                                    Text("体感 \(Int(apparent.rounded()))°C")
-                                        .font(DesignTokens.microFont.monospacedDigit())
-                                        .foregroundStyle(DesignTokens.tertiaryText)
-                                }
+                            if let apparent = snap.apparentTemperatureCelsius {
+                                Text("体感 \(Int(apparent.rounded()))°C")
+                                    .font(DesignTokens.microFont.monospacedDigit())
+                                    .foregroundStyle(DesignTokens.tertiaryText)
                             }
-                            Text("最終更新 \(snap.formattedUpdateTime)（閉状態での自動通信なし）")
-                                .font(DesignTokens.microFont.monospacedDigit())
-                                .foregroundStyle(DesignTokens.tertiaryText)
                         }
-                        Spacer(minLength: 0)
+                        Text("最終更新 \(snap.formattedUpdateTime)（閉状態での自動通信なし）")
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.tertiaryText)
                     }
-                    .padding(DesignTokens.s12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
-                    )
-                } else if let error = store.errorMessage {
-                    ModuleStateView(
-                        state: .error,
-                        title: "天気を取得できませんでした",
-                        message: error,
-                        systemImage: "exclamationmark.triangle",
-                        accentColor: DesignTokens.focusAmber,
-                        actionTitle: "再試行"
-                    ) {
-                        Task { await store.refreshIfNeeded(force: true) }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ModuleStateView(
-                        state: .empty,
-                        title: "地域名を入力してください",
-                        message: "東京・Osaka・Sapporo などの都市名を入力して「更新」を押してください。",
-                        systemImage: "location.magnifyingglass",
-                        accentColor: DesignTokens.toolsCyan
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Spacer(minLength: 0)
                 }
+                .padding(DesignTokens.s12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                )
+            } else if let error = store.errorMessage {
+                ModuleStateView(
+                    state: .error,
+                    title: "天気を取得できませんでした",
+                    message: error,
+                    systemImage: "exclamationmark.triangle",
+                    accentColor: DesignTokens.focusAmber,
+                    actionTitle: "再試行"
+                ) {
+                    Task { await store.refreshIfNeeded(force: true) }
+                }
+            } else {
+                ModuleStateView(
+                    state: .empty,
+                    title: "地域名を入力してください",
+                    message: "東京・Osaka・Sapporo などの都市名を入力して「更新」を押してください。",
+                    systemImage: "location.magnifyingglass",
+                    accentColor: DesignTokens.toolsCyan
+                )
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onChange(of: isCityFocused) { _, focused in
             shellState.isTextInputActive = focused
         }

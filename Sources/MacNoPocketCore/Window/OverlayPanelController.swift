@@ -22,6 +22,7 @@ public final class PocketOverlayPanel: NSPanel {
         isMovable = false
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
+        ignoresMouseEvents = true
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
@@ -39,19 +40,16 @@ public final class PocketOverlayPanel: NSPanel {
     }
 }
 
-/// Container NSView handling scoped hover tracking, click-through hit testing,
-/// and scoped spring-loaded drag entry inside the single fixed-frame panel.
+/// Container NSView handling click-through hit testing against the visible expanded card silhouette
+/// and spring-loaded drag entry (while collapsed hover is driven strictly by global NSEvent coordinates).
 @MainActor
 public final class InteractiveTrackingContainerView: NSView {
     public var activeHitPathProvider: ((CGRect, Bool) -> CGPath)?
-    public var activeTrackingRectProvider: ((CGRect, Bool) -> CGRect)?
-    public var onPointerEntered: (() -> Void)?
-    public var onPointerExited: (() -> Void)?
+    public var activeDragRectProvider: ((CGRect, Bool) -> CGRect)?
     public var onDragEntered: (() -> Void)?
     public var onDragExited: (() -> Void)?
     public var onDragPerformed: (([URL]) -> Void)?
 
-    private var trackingArea: NSTrackingArea?
     private var isDragSessionInside: Bool = false
 
     public override init(frame frameRect: NSRect) {
@@ -65,29 +63,6 @@ public final class InteractiveTrackingContainerView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-        let targetRect = activeTrackingRectProvider?(bounds, isFlipped) ?? bounds
-        var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeAlways]
-        if let win = window {
-            let localMouse = convert(win.mouseLocationOutsideOfEventStream, from: nil)
-            if targetRect.contains(localMouse) {
-                options.insert(.assumeInside)
-            }
-        }
-        let area = NSTrackingArea(
-            rect: targetRect,
-            options: options,
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
     public override func hitTest(_ point: NSPoint) -> NSView? {
         let localPoint = convert(point, from: superview)
         guard bounds.contains(localPoint) else { return nil }
@@ -99,23 +74,13 @@ public final class InteractiveTrackingContainerView: NSView {
         return super.hitTest(point)
     }
 
-    public override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        onPointerEntered?()
-    }
-
-    public override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        onPointerExited?()
-    }
-
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let localPoint = convert(sender.draggingLocation, from: nil)
-        let activeRect = activeTrackingRectProvider?(bounds, isFlipped) ?? bounds
+        let activeRect = activeDragRectProvider?(bounds, isFlipped) ?? bounds
         if activeRect.contains(localPoint) {
             isDragSessionInside = true
             onDragEntered?()
-            // Never request .move; source files must never be moved or deleted (Spec §2.1).
+            // Never request .move; source files must never be moved or deleted.
             return .copy
         }
         isDragSessionInside = false
@@ -124,7 +89,7 @@ public final class InteractiveTrackingContainerView: NSView {
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         let localPoint = convert(sender.draggingLocation, from: nil)
-        let activeRect = activeTrackingRectProvider?(bounds, isFlipped) ?? bounds
+        let activeRect = activeDragRectProvider?(bounds, isFlipped) ?? bounds
         if activeRect.contains(localPoint) {
             if !isDragSessionInside {
                 isDragSessionInside = true
@@ -155,7 +120,7 @@ public final class InteractiveTrackingContainerView: NSView {
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let localPoint = convert(sender.draggingLocation, from: nil)
-        let activeRect = activeTrackingRectProvider?(bounds, isFlipped) ?? bounds
+        let activeRect = activeDragRectProvider?(bounds, isFlipped) ?? bounds
         guard isDragSessionInside || activeRect.contains(localPoint) else {
             return false
         }
@@ -168,8 +133,9 @@ public final class InteractiveTrackingContainerView: NSView {
     }
 }
 
-/// Manages the single fixed-frame overlay `NSPanel` lifecycle, scoped hover trigger,
-/// staggered interruptible SwiftUI transitions, keyboard shortcuts, and sleep/lock cleanup.
+/// Manages the single fixed-frame overlay `NSPanel` lifecycle, strict global-coordinate hover
+/// sensing (`ignoresMouseEvents = true` at rest), staggered interruptible Dynamic Island morphing,
+/// keyboard shortcuts, and sleep/lock suspension.
 ///
 /// NOTE: `panel.setFrame` is NEVER called during expand, collapse, or tab switches — only on
 /// initial `show()` and display geometry changes (`onGeometryChanged`).
@@ -208,8 +174,12 @@ public final class OverlayPanelController {
     private var hoverOpenTask: Task<Void, Never>?
     private var hoverExitTask: Task<Void, Never>?
     private var transitionStageTask: Task<Void, Never>?
+    private var shellHideTask: Task<Void, Never>?
     private var lastCollapseStartedAt: ContinuousClock.Instant?
+    private var isSystemAsleep: Bool = false
 
+    nonisolated(unsafe) private var globalPointerMonitor: Any?
+    nonisolated(unsafe) private var localPointerMonitor: Any?
     nonisolated(unsafe) private var outsideClickMonitor: Any?
     nonisolated(unsafe) private var localKeyMonitor: Any?
     nonisolated(unsafe) private var sleepObservers: [NSObjectProtocol] = []
@@ -255,7 +225,6 @@ public final class OverlayPanelController {
         ])
         panel.contentView = containerView
 
-        // Wire callbacks now that stored properties are initialized.
         actions = PocketRootActions(
             onToggleExpand: { [weak self] in
                 guard let self else { return }
@@ -291,6 +260,12 @@ public final class OverlayPanelController {
     }
 
     deinit {
+        if let globalPointerMonitor {
+            NSEvent.removeMonitor(globalPointerMonitor)
+        }
+        if let localPointerMonitor {
+            NSEvent.removeMonitor(localPointerMonitor)
+        }
         if let outsideClickMonitor {
             NSEvent.removeMonitor(outsideClickMonitor)
         }
@@ -305,7 +280,11 @@ public final class OverlayPanelController {
 
     public func show() {
         applyFixedDisplayFrame()
+        panel.ignoresMouseEvents = !shellState.isExpanded
         panel.orderFrontRegardless()
+        if !isSystemAsleep {
+            installPointerMonitors()
+        }
     }
 
     public func setSelectedTab(_ tab: PocketTab) {
@@ -327,11 +306,14 @@ public final class OverlayPanelController {
         haptics.trigger(.stateChange)
     }
 
-    /// Expands with staggered outer-shell-first motion; freely interruptible mid-collapse.
+    /// Expands via Dynamic Island shape morphing from exact physical notch dimensions;
+    /// freely interruptible mid-collapse without lock flags.
     public func expand(reason: ExpandReason) {
         cancelHoverTasks()
         transitionStageTask?.cancel()
         transitionStageTask = nil
+        shellHideTask?.cancel()
+        shellHideTask = nil
         lastCollapseStartedAt = nil
 
         let wasExpanded = shellState.isExpanded
@@ -346,8 +328,9 @@ public final class OverlayPanelController {
             }
 
             shellState.isExpanded = true
+            shellState.isExpandingMotion = true
+            panel.ignoresMouseEvents = false
             panel.allowsKeyFocus = true
-            containerView.updateTrackingAreas()
             onExpandedChanged?(true)
             installExpandedMonitors()
 
@@ -357,20 +340,26 @@ public final class OverlayPanelController {
             } else if reason == .hover {
                 haptics.trigger(.hoverEnter)
             }
+        } else {
+            shellState.isExpandingMotion = true
         }
 
-        let reduceMotion = accessibility.reduceMotion
-        if reduceMotion {
+        if accessibility.reduceMotion {
+            shellState.isShellExpanded = true
             withAnimation(MotionTokens.reduceMotionFade) {
-                shellState.isShellExpanded = true
+                shellState.isShellVisible = true
                 shellState.isContentVisible = true
             }
         } else {
-            // Stage 1: outer glass silhouette begins expanding downward from the notch.
+            // Ensure opaque black shell is mounted immediately inside the physical notch from frame 0.
+            shellState.isShellVisible = true
+
+            // Stage 1: morph outer black Dynamic Island shape downward from physical notch.
             withAnimation(MotionTokens.expand(reduceMotion: false)) {
                 shellState.isShellExpanded = true
             }
-            // Stage 2: reveal inner content ~60ms later to avoid text squash on initial pop.
+
+            // Stage 2: reveal clipped content ~60ms later with opacity + scale + blur settle.
             transitionStageTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: MotionTokens.contentRevealDelay, clock: .continuous)
                 guard !Task.isCancelled, let self, self.shellState.isExpanded else { return }
@@ -381,17 +370,19 @@ public final class OverlayPanelController {
         }
     }
 
-    /// Collapses with staggered content-first fade-out; freely interruptible mid-expand.
+    /// Collapses via content dissolve first, then tight black silhouette retraction back into the notch.
     public func collapse(reason: CollapseReason, force: Bool = false) {
         cancelHoverTasks()
 
         if !force && (shellState.shouldPreventAutoCollapse || isFirstResponderTextEditing()) {
             return
         }
-        guard shellState.isExpanded || shellState.isShellExpanded || force else { return }
+        guard shellState.isExpanded || shellState.isShellExpanded || shellState.isShellVisible || force else { return }
 
         transitionStageTask?.cancel()
         transitionStageTask = nil
+        shellHideTask?.cancel()
+        shellHideTask = nil
         removeExpandedMonitors()
 
         if reason == .escape || reason == .menu {
@@ -399,33 +390,39 @@ public final class OverlayPanelController {
         }
 
         shellState.isExpanded = false
+        shellState.isExpandingMotion = false
         lastCollapseStartedAt = ContinuousClock.now
+        panel.ignoresMouseEvents = true
+        panel.allowsKeyFocus = false
+        panel.resignKey()
         onExpandedChanged?(false)
 
-        let reduceMotion = accessibility.reduceMotion
-        if reduceMotion || reason == .sleep {
+        if accessibility.reduceMotion || reason == .sleep {
             withAnimation(MotionTokens.reduceMotionFade) {
                 shellState.isContentVisible = false
-                shellState.isShellExpanded = false
+                shellState.isShellVisible = false
             }
-            panel.allowsKeyFocus = false
-            panel.resignKey()
-            containerView.updateTrackingAreas()
+            shellState.isShellExpanded = false
         } else {
-            // Stage 1: fade inner content out crisply before the outer shell retracts.
+            // Stage 1: dissolve inner content quickly (0.09s) before outer silhouette contracts.
             withAnimation(MotionTokens.contentFadeOut(reduceMotion: false)) {
                 shellState.isContentVisible = false
             }
-            // Stage 2: retract outer glass shell ~70ms later and shrink tracking back to trigger rect.
+
+            // Stage 2: retract solid black shape smoothly back into the physical notch (~80ms later).
             transitionStageTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: MotionTokens.shellCollapseDelay, clock: .continuous)
                 guard !Task.isCancelled, let self, !self.shellState.isExpanded else { return }
                 withAnimation(MotionTokens.collapse(reduceMotion: false)) {
                     self.shellState.isShellExpanded = false
                 }
-                self.panel.allowsKeyFocus = false
-                self.panel.resignKey()
-                self.containerView.updateTrackingAreas()
+            }
+
+            // Stage 3: hide resting shell once the 0.24s collapse spring settles completely.
+            shellHideTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: MotionTokens.shellHideAfterCollapseDelay, clock: .continuous)
+                guard !Task.isCancelled, let self, !self.shellState.isExpanded, !self.shellState.isShellExpanded else { return }
+                self.shellState.isShellVisible = false
             }
         }
     }
@@ -435,22 +432,15 @@ public final class OverlayPanelController {
             self?.collapse(reason: .escape, force: true)
         }
 
-        containerView.activeTrackingRectProvider = { [weak self] bounds, isFlipped in
-            guard let self else { return bounds }
-            return self.activeTrackingRect(in: bounds, isFlipped: isFlipped)
-        }
-
         containerView.activeHitPathProvider = { [weak self] bounds, isFlipped in
             guard let self else { return CGPath(rect: bounds, transform: nil) }
             return self.activeHitPath(in: bounds, isFlipped: isFlipped)
         }
+        containerView.activeDragRectProvider = { [weak self] bounds, isFlipped in
+            guard let self else { return bounds }
+            return self.activeDragRect(in: bounds, isFlipped: isFlipped)
+        }
 
-        containerView.onPointerEntered = { [weak self] in
-            self?.handlePointerEntered()
-        }
-        containerView.onPointerExited = { [weak self] in
-            self?.handlePointerExited()
-        }
         containerView.onDragEntered = { [weak self] in
             guard let self else { return }
             self.shellState.isDraggingOverPanel = true
@@ -480,62 +470,152 @@ public final class OverlayPanelController {
         }
 
         let wsCenter = NSWorkspace.shared.notificationCenter
-        let collapseNotifications: [Notification.Name] = [
+        let suspendNames: [Notification.Name] = [
             NSWorkspace.screensDidSleepNotification,
             NSWorkspace.willSleepNotification,
             NSWorkspace.sessionDidResignActiveNotification
         ]
-        for name in collapseNotifications {
+        for name in suspendNames {
             let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.collapse(reason: .sleep, force: true)
+                    guard let self else { return }
+                    self.isSystemAsleep = true
+                    self.removePointerMonitors()
+                    self.collapse(reason: .sleep, force: true)
+                }
+            }
+            sleepObservers.append(token)
+        }
+
+        let resumeNames: [Notification.Name] = [
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in resumeNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isSystemAsleep = false
+                    self.installPointerMonitors()
                 }
             }
             sleepObservers.append(token)
         }
     }
 
-    private func handlePointerEntered() {
-        hoverExitTask?.cancel()
-        hoverExitTask = nil
-        // Allow reversing an in-progress collapse immediately without waiting for hoverOpenDelay.
-        guard !shellState.isExpanded else { return }
+    // MARK: - Strict Global-Coordinate Pointer Sensing
 
+    private func installPointerMonitors() {
+        guard globalPointerMonitor == nil, localPointerMonitor == nil else { return }
+
+        globalPointerMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown]
+        ) { [weak self] event in
+            let eventType = event.type
+            Task { @MainActor [weak self] in
+                self?.handlePointerEvent(
+                    isDragging: eventType == .leftMouseDragged,
+                    isLeftClick: eventType == .leftMouseDown
+                )
+            }
+        }
+
+        localPointerMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown]
+        ) { [weak self] event in
+            let eventType = event.type
+            MainActor.assumeIsolated {
+                self?.handlePointerEvent(
+                    isDragging: eventType == .leftMouseDragged,
+                    isLeftClick: eventType == .leftMouseDown
+                )
+            }
+            return event
+        }
+    }
+
+    private func removePointerMonitors() {
+        if let globalPointerMonitor {
+            NSEvent.removeMonitor(globalPointerMonitor)
+            self.globalPointerMonitor = nil
+        }
+        if let localPointerMonitor {
+            NSEvent.removeMonitor(localPointerMonitor)
+            self.localPointerMonitor = nil
+        }
+    }
+
+    private func handlePointerEvent(isDragging: Bool, isLeftClick: Bool) {
+        let mouse = NSEvent.mouseLocation
+
+        if !shellState.isExpanded && preferences.displaySelectionMode == .activeCursor {
+            if !shellState.geometry.screenFrame.contains(mouse) {
+                geometryProvider.refresh()
+                shellState.geometry = geometryProvider.currentGeometry
+            }
+        }
+
+        let geo = shellState.geometry
+        let collapsedHit = geo.collapsedGlobalHitRect(tolerance: 1.0)
+        let expandedHit = geo.expandedGlobalHitRect()
+
+        if shellState.isExpanded {
+            if geo.isPointInsideExpandedInteractiveRegion(mouse, triggerTolerance: 1.0) {
+                hoverExitTask?.cancel()
+                hoverExitTask = nil
+            } else if !shellState.shouldPreventAutoCollapse && !isFirstResponderTextEditing() && hoverExitTask == nil {
+                let hysteresisNanos = UInt64(preferences.hoverExitHysteresis * 1_000_000_000)
+                hoverExitTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .nanoseconds(hysteresisNanos), clock: .continuous)
+                    guard !Task.isCancelled, let self, self.shellState.isExpanded else { return }
+                    let currentMouse = NSEvent.mouseLocation
+                    if !self.shellState.geometry.isPointInsideExpandedInteractiveRegion(currentMouse, triggerTolerance: 1.0) {
+                        self.collapse(reason: .hoverExit)
+                    }
+                    self.hoverExitTask = nil
+                }
+            }
+            return
+        }
+
+        // Currently collapsed: allow seamless reversal if cursor re-enters during retraction.
         let isCollapsingMidFlight: Bool
-        if shellState.isShellExpanded {
-            isCollapsingMidFlight = true
-        } else if let lastCollapseStartedAt {
-            isCollapsingMidFlight = lastCollapseStartedAt.duration(to: ContinuousClock.now) < .milliseconds(350)
+        if shellState.isShellVisible {
+            if shellState.isShellExpanded {
+                isCollapsingMidFlight = true
+            } else if let lastCollapseStartedAt {
+                isCollapsingMidFlight = lastCollapseStartedAt.duration(to: ContinuousClock.now) < .milliseconds(260)
+            } else {
+                isCollapsingMidFlight = false
+            }
         } else {
             isCollapsingMidFlight = false
         }
 
-        if isCollapsingMidFlight {
+        if isCollapsingMidFlight && expandedHit.contains(mouse) {
             expand(reason: .hover)
             return
         }
 
-        hoverOpenTask?.cancel()
-        let delayNanos = UInt64(preferences.hoverOpenDelay * 1_000_000_000)
-        hoverOpenTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .nanoseconds(delayNanos), clock: .continuous)
-            guard !Task.isCancelled else { return }
-            self?.expand(reason: .hover)
-        }
-    }
-
-    private func handlePointerExited() {
-        hoverOpenTask?.cancel()
-        hoverOpenTask = nil
-        guard shellState.isExpanded else { return }
-        guard !shellState.shouldPreventAutoCollapse && !isFirstResponderTextEditing() else { return }
-
-        hoverExitTask?.cancel()
-        let hysteresisNanos = UInt64(preferences.hoverExitHysteresis * 1_000_000_000)
-        hoverExitTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .nanoseconds(hysteresisNanos), clock: .continuous)
-            guard !Task.isCancelled else { return }
-            self?.collapse(reason: .hoverExit)
+        if collapsedHit.contains(mouse) {
+            if isLeftClick {
+                expand(reason: .click)
+            } else if hoverOpenTask == nil {
+                let delayNanos = UInt64(preferences.hoverOpenDelay * 1_000_000_000)
+                hoverOpenTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .nanoseconds(delayNanos), clock: .continuous)
+                    guard !Task.isCancelled, let self, !self.shellState.isExpanded else { return }
+                    self.hoverOpenTask = nil
+                    let currentMouse = NSEvent.mouseLocation
+                    if self.shellState.geometry.collapsedGlobalHitRect(tolerance: 1.0).contains(currentMouse) {
+                        self.expand(reason: isDragging ? .drag : .hover)
+                    }
+                }
+            }
+        } else {
+            hoverOpenTask?.cancel()
+            hoverOpenTask = nil
         }
     }
 
@@ -553,7 +633,7 @@ public final class OverlayPanelController {
             Task { @MainActor [weak self] in
                 guard let self, self.shellState.isExpanded else { return }
                 let mouse = NSEvent.mouseLocation
-                if !self.panel.frame.contains(mouse) {
+                if !self.shellState.geometry.expandedGlobalHitRect().contains(mouse) {
                     self.collapse(reason: .outsideClick)
                 }
             }
@@ -592,8 +672,7 @@ public final class OverlayPanelController {
         hasCommand: Bool,
         charactersIgnoringModifiers: String?
     ) -> Bool {
-        // Esc always collapses (even when a control has focus).
-        if keyCode == 53 {
+        if keyCode == 53 { // Escape
             collapse(reason: .escape, force: true)
             return true
         }
@@ -602,7 +681,6 @@ public final class OverlayPanelController {
             return false
         }
 
-        // Command+1..9 switches among currently visible tabs.
         if hasCommand,
            let chars = charactersIgnoringModifiers,
            let digit = Int(chars),
@@ -614,7 +692,6 @@ public final class OverlayPanelController {
             return true
         }
 
-        // Left / Right arrows cycle visible tabs when not typing.
         if keyCode == 123 { // Left arrow
             withAnimation(MotionTokens.tabSwitch(reduceMotion: accessibility.reduceMotion)) {
                 shellState.selectPreviousTab()
@@ -639,27 +716,22 @@ public final class OverlayPanelController {
     private func applyFixedDisplayFrame() {
         let fixedFrame = shellState.geometry.fixedPanelFrame()
         panel.setFrame(fixedFrame, display: true)
-        containerView.updateTrackingAreas()
     }
 
-    private func activeTrackingRect(in bounds: CGRect, isFlipped: Bool) -> CGRect {
-        if shellState.isExpanded {
-            return bounds
-        }
-        let triggerSwiftUI = shellState.geometry.collapsedTriggerRectInPanel()
-        return convertSwiftUIRectToAppKit(triggerSwiftUI, bounds: bounds, isFlipped: isFlipped)
+    private func activeDragRect(in bounds: CGRect, isFlipped: Bool) -> CGRect {
+        let swiftUIRect = shellState.isExpanded
+            ? shellState.geometry.expandedCardRectInPanel()
+            : shellState.geometry.collapsedTriggerRectInPanel()
+        return convertSwiftUIRectToAppKit(swiftUIRect, bounds: bounds, isFlipped: isFlipped)
     }
 
     private func activeHitPath(in bounds: CGRect, isFlipped: Bool) -> CGPath {
-        if !shellState.isExpanded {
-            let triggerRect = activeTrackingRect(in: bounds, isFlipped: isFlipped)
-            return CGPath(rect: triggerRect, transform: nil)
+        guard shellState.isExpanded else {
+            return CGMutablePath()
         }
 
         let geo = shellState.geometry
-        let cardSize = geo.expandedCardSize()
-        let topOffset = geo.expandedCardTopOffset()
-        let cardSwiftUI = CGRect(x: 0, y: topOffset, width: cardSize.width, height: cardSize.height)
+        let cardSwiftUI = geo.expandedCardRectInPanel()
         let silhouette = OverlaySilhouetteShape(
             isNotched: geo.isNotched,
             isExpanded: true,
@@ -676,7 +748,6 @@ public final class OverlayPanelController {
         path.addPath(rawCardPath, transform: translate)
 
         if !geo.isNotched {
-            // Keep trigger rect active above the floating card gap so pointer stays captured cleanly.
             let triggerRect = convertSwiftUIRectToAppKit(geo.collapsedTriggerRectInPanel(), bounds: bounds, isFlipped: isFlipped)
             path.addRect(triggerRect)
         }

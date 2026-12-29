@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Explicit 4-state model required across all Macのポケット modules (Spec §1.5).
+/// Explicit 4-state model required across all Macのポケット modules.
 public enum ModuleViewState: Equatable, Sendable {
     case empty
     case loading
@@ -10,6 +10,7 @@ public enum ModuleViewState: Equatable, Sendable {
 }
 
 /// Reusable state panel supporting Empty / Loading / Error / Permission Denied.
+/// Fixed icon dimensions and compact spacing guarantee identical vertical alignment across all tabs.
 public struct ModuleStateView: View {
     public let state: ModuleViewState
     public let title: String
@@ -41,17 +42,21 @@ public struct ModuleStateView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.s12) {
+        VStack(spacing: DesignTokens.s8) {
             stateIcon
+                .frame(width: 24, height: 24)
+
             VStack(spacing: DesignTokens.s4) {
                 Text(title)
                     .font(DesignTokens.titleFont)
                     .foregroundStyle(DesignTokens.primaryText)
+                    .lineLimit(1)
                 Text(message)
-                    .font(DesignTokens.bodyFont)
-                    .lineSpacing(DesignTokens.bodyLineSpacing)
+                    .font(DesignTokens.captionFont)
+                    .lineSpacing(2)
                     .foregroundStyle(DesignTokens.secondaryText)
                     .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .frame(maxWidth: 420)
             }
 
@@ -60,21 +65,18 @@ public struct ModuleStateView: View {
                     NSWorkspace.shared.open(settingsURL)
                 } label: {
                     Label("システム設定を開く", systemImage: "gearshape")
-                        .font(DesignTokens.captionFont)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(PocketToolbarButtonStyle())
                 .accessibilityLabel("システム設定を開く")
                 .accessibilityHint("この機能に必要な権限を許可するための設定画面を開きます")
             } else if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(accentColor)
+                    .buttonStyle(PocketAccentButtonStyle(accent: accentColor, compact: true))
             }
         }
-        .padding(DesignTokens.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, DesignTokens.s16)
+        .padding(.vertical, DesignTokens.s8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title)。\(message)")
     }
@@ -84,19 +86,19 @@ public struct ModuleStateView: View {
         switch state {
         case .loading:
             ProgressView()
-                .controlSize(.regular)
+                .controlSize(.small)
                 .tint(accentColor)
         case .error:
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(DesignTokens.errorRed)
         case .permissionDenied:
             Image(systemName: "lock.shield")
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(DesignTokens.errorRed)
         case .empty:
             Image(systemName: systemImage)
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(accentColor)
         }
     }

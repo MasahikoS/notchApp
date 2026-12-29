@@ -4,7 +4,8 @@ import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Compact mint-accented Shelf card plugged into Tab 1 (`ポケット`) left slot.
+/// Reference-only Shelf (`一時置き場`) supporting both List and Thumbnail Grid modes
+/// on the unified `36pt` toolbar page template. Original files are never moved or deleted.
 public struct ShelfCardView: View {
     @Bindable public var store: ShelfStore
     public let shellState: PocketShellState
@@ -13,6 +14,8 @@ public struct ShelfCardView: View {
     public let onSendToImageConverter: (URL) -> Void
     public let onSendToPDFMerger: (URL) -> Void
     public let onDropFeedback: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: ShelfStore,
@@ -33,63 +36,68 @@ public struct ShelfCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s4) {
-            HStack(spacing: DesignTokens.s4) {
-                Circle()
-                    .fill(DesignTokens.shelfMint)
-                    .frame(width: 5, height: 5)
-                    .accessibilityHidden(true)
-                Text("一時置き場")
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.secondaryText)
+        PocketModulePageTemplate {
+            Button {
+                let urls = FileDialogHelper.pickFiles(
+                    shellState: shellState,
+                    allowedContentTypes: [.item],
+                    allowsMultipleSelection: true,
+                    title: "一時置き場に追加するファイルを選択"
+                )
+                if !urls.isEmpty {
+                    store.addFiles(urls)
+                    onDropFeedback()
+                }
+            } label: {
+                Label("ファイルを追加", systemImage: "plus")
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+            .help("ファイルを追加（元ファイルは移動しません）")
+            .accessibilityLabel("一時置き場にファイルを追加")
 
-                Spacer(minLength: 0)
-
-                Text("\(store.items.count)")
+            if !store.items.isEmpty {
+                Text("\(store.items.count) 件")
                     .font(DesignTokens.microFont.monospacedDigit())
-                    .foregroundStyle(store.items.isEmpty ? DesignTokens.tertiaryText : DesignTokens.shelfMint)
-
-                Button {
-                    let urls = FileDialogHelper.pickFiles(
-                        shellState: shellState,
-                        allowedContentTypes: [.item],
-                        allowsMultipleSelection: true,
-                        title: "一時置き場に追加するファイルを選択"
-                    )
-                    if !urls.isEmpty {
-                        store.addFiles(urls)
-                        onDropFeedback()
-                    }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(DesignTokens.secondaryText)
-                }
-                .buttonStyle(.plain)
-                .help("ファイルを追加（元ファイルは移動しません）")
-                .accessibilityLabel("一時置き場にファイルを追加")
-
-                if !store.items.isEmpty {
-                    Button {
-                        store.clearAll()
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(DesignTokens.tertiaryText)
-                    }
-                    .buttonStyle(.plain)
-                    .help("一覧をクリア（元ファイルは削除しません）")
-                    .accessibilityLabel("一時置き場の一覧をクリア")
-                }
+                    .foregroundStyle(DesignTokens.shelfMint)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(Capsule().fill(DesignTokens.shelfMint.opacity(0.14)))
             }
 
+            Spacer(minLength: 0)
+
+            viewModeToggle
+
+            if !store.items.isEmpty {
+                Button("クリア") {
+                    store.clearAll()
+                }
+                .buttonStyle(.plain)
+                .font(DesignTokens.microFont)
+                .foregroundStyle(DesignTokens.tertiaryText)
+                .help("一覧をクリア（元ファイルは削除しません）")
+                .accessibilityLabel("一時置き場の一覧をクリア")
+            }
+        } content: {
             if store.items.isEmpty {
                 emptyDropZone
             } else {
                 ScrollView {
-                    LazyVStack(spacing: DesignTokens.s4) {
-                        ForEach(store.items) { item in
-                            shelfRow(item)
+                    switch store.viewMode {
+                    case .list:
+                        LazyVStack(spacing: DesignTokens.s4) {
+                            ForEach(store.items) { item in
+                                shelfRow(item)
+                            }
+                        }
+                    case .grid:
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 92, maximum: 112), spacing: DesignTokens.s8)],
+                            spacing: DesignTokens.s8
+                        ) {
+                            ForEach(store.items) { item in
+                                shelfGridTile(item)
+                            }
                         }
                     }
                 }
@@ -97,9 +105,6 @@ public struct ShelfCardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .quickLookPreview($store.quickLookURL)
         .onChange(of: store.quickLookURL) { _, newValue in
             shellState.isPopoverOrMenuPresented = (newValue != nil)
@@ -109,22 +114,67 @@ public struct ShelfCardView: View {
         }
     }
 
-    private var emptyDropZone: some View {
-        VStack(spacing: DesignTokens.s4) {
-            Image(systemName: "tray.and.arrow.down")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.secondaryText)
-            Text(shellState.isDraggingOverPanel ? "ここにドロップ（参照）" : "ドロップまたは + で追加")
-                .font(DesignTokens.captionFont)
-                .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.secondaryText)
-                .multilineTextAlignment(.center)
-            Text("元ファイルは移動・削除しません")
-                .font(DesignTokens.microFont)
-                .foregroundStyle(DesignTokens.tertiaryText)
-                .multilineTextAlignment(.center)
+    private var viewModeToggle: some View {
+        HStack(spacing: 2) {
+            modeSegmentButton(mode: .list, systemImage: "list.bullet", label: "一覧表示")
+            modeSegmentButton(mode: .grid, systemImage: "square.grid.2x2", label: "サムネイルグリッド表示")
         }
-        .padding(DesignTokens.s4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(2)
+        .frame(height: DesignTokens.toolbarButtonHeight)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+        )
+    }
+
+    private func modeSegmentButton(mode: ShelfViewMode, systemImage: String, label: String) -> some View {
+        let isSelected = store.viewMode == mode
+        return Button {
+            withAnimation(MotionTokens.micro(reduceMotion: reduceMotion)) {
+                store.viewMode = mode
+            }
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? DesignTokens.shelfMint : DesignTokens.secondaryText)
+                .frame(width: 24, height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(isSelected ? DesignTokens.shelfMint.opacity(0.24) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var emptyDropZone: some View {
+        VStack(spacing: DesignTokens.s8) {
+            Image(systemName: "tray.and.arrow.down")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.shelfMint.opacity(0.85))
+                .frame(width: 24, height: 24)
+            VStack(spacing: DesignTokens.s4) {
+                Text(shellState.isDraggingOverPanel ? "ここにドロップして参照追加" : "一時置き場（参照専用）")
+                    .font(DesignTokens.titleFont)
+                    .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.primaryText)
+                    .lineLimit(1)
+                Text("ファイルをドロップまたは「+ ファイルを追加」。元ファイルは移動・削除しません。")
+                    .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.horizontal, DesignTokens.s16)
+        .padding(.vertical, DesignTokens.s8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .overlay(
             RoundedRectangle(
                 cornerRadius: DesignTokens.concentricRadius(
@@ -137,7 +187,7 @@ public struct ShelfCardView: View {
             .strokeBorder(
                 shellState.isDraggingOverPanel
                     ? DesignTokens.shelfMint.opacity(0.85)
-                    : Color.white.opacity(increaseContrast ? 0.28 : 0.16),
+                    : Color.white.opacity(increaseContrast ? 0.28 : 0.14),
                 style: StrokeStyle(lineWidth: 1, dash: [4, 4])
             )
         )
@@ -146,87 +196,178 @@ public struct ShelfCardView: View {
     }
 
     private func shelfRow(_ item: ShelfItem) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: DesignTokens.s8) {
             Button {
                 if item.existsOnDisk {
                     store.quickLookURL = item.url
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: DesignTokens.s8) {
                     Image(nsImage: store.icon(for: item))
                         .resizable()
-                        .scaledToFit()
-                        .frame(width: 18, height: 18)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 20, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .opacity(item.existsOnDisk ? 1.0 : 0.45)
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.displayName)
-                            .font(DesignTokens.captionFont)
-                            .foregroundStyle(item.existsOnDisk ? DesignTokens.primaryText : DesignTokens.errorRed)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(item.existsOnDisk ? item.formattedSize : "元ファイルが見つかりません")
-                            .font(DesignTokens.microFont.monospacedDigit())
-                            .foregroundStyle(DesignTokens.tertiaryText)
-                            .lineLimit(1)
-                    }
+                    Text(item.displayName)
+                        .font(DesignTokens.captionFont)
+                        .foregroundStyle(item.existsOnDisk ? DesignTokens.primaryText : DesignTokens.errorRed)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
                     Spacer(minLength: 0)
+
+                    Text(item.existsOnDisk ? item.formattedSize : "元ファイルなし")
+                        .font(DesignTokens.microFont.monospacedDigit())
+                        .foregroundStyle(DesignTokens.tertiaryText)
+                        .lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("クリックで Quick Look プレビュー")
 
-            HStack(spacing: 3) {
-                Menu {
-                    if item.existsOnDisk {
-                        Button("Quick Look で表示") { store.quickLookURL = item.url }
-                        Button("Finder で表示") { store.revealInFinder(item) }
-                        if item.isImage {
-                            Divider()
-                            Button("OCR で文字認識") { onSendToOCR(item.url) }
-                            Button("画像形式を変換") { onSendToImageConverter(item.url) }
-                            Button("PDF 結合へ送る") { onSendToPDFMerger(item.url) }
-                        } else if item.isPDF {
-                            Divider()
-                            Button("PDF 結合へ送る") { onSendToPDFMerger(item.url) }
-                        }
-                        Divider()
-                    }
-                    Button("一覧から外す（元ファイル保持）", role: .destructive) {
-                        store.remove(id: item.id)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(DesignTokens.tertiaryText)
-                        .frame(width: 14, height: 14)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 15)
-                .accessibilityLabel("\(item.displayName)の操作メニュー")
+            HStack(spacing: 4) {
+                itemActionMenu(item)
 
                 Button {
                     store.remove(id: item.id)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(DesignTokens.tertiaryText)
+                        .frame(width: 14, height: 14)
                 }
                 .buttonStyle(.plain)
                 .help("一覧から外す（元ファイルは消えません）")
                 .accessibilityLabel("\(item.displayName)を一覧から外す")
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+        .padding(.horizontal, DesignTokens.s8)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
+        .contextMenu {
+            itemMenuButtons(item)
+        }
         .onDrag {
             NSItemProvider(object: item.url as NSURL)
+        }
+    }
+
+    private func shelfGridTile(_ item: ShelfItem) -> some View {
+        VStack(spacing: DesignTokens.s4) {
+            ZStack(alignment: .top) {
+                Button {
+                    if item.existsOnDisk {
+                        store.quickLookURL = item.url
+                    }
+                } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.white.opacity(increaseContrast ? 0.08 : 0.04))
+
+                        Image(nsImage: store.icon(for: item))
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .padding(DesignTokens.s4)
+                            .opacity(item.existsOnDisk ? 1.0 : 0.45)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("クリックで Quick Look プレビュー")
+
+                HStack {
+                    itemActionMenu(item)
+                        .padding(3)
+                        .background(Circle().fill(Color.black.opacity(0.60)))
+                    Spacer(minLength: 0)
+                    Button {
+                        store.remove(id: item.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(DesignTokens.secondaryText)
+                            .frame(width: 16, height: 16)
+                            .background(Circle().fill(Color.black.opacity(0.60)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("一覧から外す（元ファイルは消えません）")
+                    .accessibilityLabel("\(item.displayName)を一覧から外す")
+                }
+                .padding(3)
+            }
+
+            VStack(spacing: 1) {
+                Text(item.displayName)
+                    .font(DesignTokens.microFont)
+                    .foregroundStyle(item.existsOnDisk ? DesignTokens.primaryText : DesignTokens.errorRed)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(item.existsOnDisk ? item.formattedSize : "元ファイルなし")
+                    .font(DesignTokens.microFont.monospacedDigit())
+                    .foregroundStyle(DesignTokens.tertiaryText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, DesignTokens.s4)
+        }
+        .padding(DesignTokens.s4)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+        )
+        .contextMenu {
+            itemMenuButtons(item)
+        }
+        .onDrag {
+            NSItemProvider(object: item.url as NSURL)
+        }
+    }
+
+    private func itemActionMenu(_ item: ShelfItem) -> some View {
+        Menu {
+            itemMenuButtons(item)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(DesignTokens.secondaryText)
+                .frame(width: 14, height: 14)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: 15, height: 14)
+        .accessibilityLabel("\(item.displayName)の操作メニュー")
+    }
+
+    @ViewBuilder
+    private func itemMenuButtons(_ item: ShelfItem) -> some View {
+        if item.existsOnDisk {
+            Button("Quick Look で表示") { store.quickLookURL = item.url }
+            Button("Finder で表示") { store.revealInFinder(item) }
+            if item.isImage {
+                Divider()
+                Button("OCR で文字認識") { onSendToOCR(item.url) }
+                Button("画像形式を変換") { onSendToImageConverter(item.url) }
+                Button("PDF 結合へ送る") { onSendToPDFMerger(item.url) }
+            } else if item.isPDF {
+                Divider()
+                Button("PDF 結合へ送る") { onSendToPDFMerger(item.url) }
+            }
+            Divider()
+        }
+        Button("一覧から外す（元ファイル保持）", role: .destructive) {
+            store.remove(id: item.id)
         }
     }
 

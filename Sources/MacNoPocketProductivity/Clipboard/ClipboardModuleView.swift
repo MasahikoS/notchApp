@@ -24,75 +24,39 @@ public struct ClipboardModuleView: View {
     }
 
     public var body: some View {
-        Group {
+        PocketModulePageTemplate {
             if !store.settings.isRecordingEnabled && store.entries.isEmpty {
-                ModuleStateView(
-                    state: .empty,
-                    title: "クリップボード履歴（初期 OFF）",
-                    message: "プライバシー保護のため起動時は読み取りません。有効にするとローカル（0700）にのみ保存し、1Password 等は自動除外します。",
-                    systemImage: "doc.on.clipboard",
-                    accentColor: DesignTokens.toolsCyan,
-                    actionTitle: "履歴の記録を有効にする"
-                ) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(DesignTokens.tertiaryText)
+                        .frame(width: 6, height: 6)
+                    Text("クリップボード履歴（初期 OFF）")
+                        .font(DesignTokens.captionFont)
+                        .foregroundStyle(DesignTokens.secondaryText)
+                }
+                Spacer(minLength: 0)
+                Button("記録 ON") {
                     store.setRecordingEnabled(true)
                     onFeedback()
                 }
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
             } else if store.accessState == .denied {
-                ModuleStateView(
-                    state: .permissionDenied,
-                    title: "クリップボードへのアクセスが拒否されています",
-                    message: "macOS のシステム設定で「他のアプリからのペースト」が「常に拒否」になっています。",
-                    systemImage: "lock.shield",
-                    accentColor: DesignTokens.errorRed,
-                    settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")
-                )
-            } else {
-                activeContent
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
-        .onChange(of: isSearchFocused) { _, focused in
-            shellState.isTextInputActive = focused
-        }
-        .onDisappear {
-            if isSearchFocused {
-                shellState.isTextInputActive = false
-            }
-        }
-        .onAppear {
-            store.refreshAccessState()
-        }
-    }
-
-    private var activeContent: some View {
-        VStack(spacing: DesignTokens.s8) {
-            if store.accessState == .ask {
-                HStack(spacing: DesignTokens.s8) {
-                    Image(systemName: "hand.raised")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(DesignTokens.focusAmber)
-                    Text("毎回確認モードのため自動取得を停止中です。")
-                        .font(DesignTokens.microFont)
-                        .foregroundStyle(DesignTokens.secondaryText)
-                    Spacer(minLength: 0)
-                    Button("今すぐ1件取得") {
-                        if store.captureCurrentPasteboardOnce(force: true) {
-                            onFeedback()
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(DesignTokens.errorRed)
+                        .frame(width: 6, height: 6)
+                    Text("アクセス拒否")
+                        .font(DesignTokens.captionFont)
+                        .foregroundStyle(DesignTokens.errorRed)
                 }
-                .padding(.horizontal, DesignTokens.s8)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(DesignTokens.focusAmber.opacity(0.14))
-                )
-            }
-
-            HStack(spacing: DesignTokens.s8) {
+                Spacer(minLength: 0)
+                Button("今すぐ取得") {
+                    if store.captureCurrentPasteboardOnce(force: true) {
+                        onFeedback()
+                    }
+                }
+                .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+            } else {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
@@ -104,10 +68,14 @@ public struct ClipboardModuleView: View {
                         .focused($isSearchFocused)
                 }
                 .padding(.horizontal, DesignTokens.s8)
-                .padding(.vertical, 5)
+                .frame(height: DesignTokens.toolbarButtonHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
                 )
 
                 kindFilterPill(title: "すべて", kind: nil)
@@ -120,8 +88,7 @@ public struct ClipboardModuleView: View {
                         onFeedback()
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
                 .help("現在のクリップボードを手動で1件取り込む")
 
                 Menu {
@@ -139,17 +106,83 @@ public struct ClipboardModuleView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .frame(width: 20)
+                .frame(width: 22, height: DesignTokens.toolbarButtonHeight)
                 .accessibilityLabel("クリップボード操作メニュー")
+            }
+        } content: {
+            if !store.settings.isRecordingEnabled && store.entries.isEmpty {
+                ModuleStateView(
+                    state: .empty,
+                    title: "クリップボード履歴（初期 OFF）",
+                    message: "起動時は読み取りません。有効にするとローカル（0700）にのみ保存し、1Password 等は自動除外します。",
+                    systemImage: "doc.on.clipboard",
+                    accentColor: DesignTokens.toolsCyan,
+                    actionTitle: "履歴の記録を有効にする"
+                ) {
+                    store.setRecordingEnabled(true)
+                    onFeedback()
+                }
+            } else if store.accessState == .denied {
+                ModuleStateView(
+                    state: .permissionDenied,
+                    title: "クリップボードへのアクセスが拒否されています",
+                    message: "macOS のシステム設定で「他のアプリからのペースト」が「常に拒否」になっています。",
+                    systemImage: "lock.shield",
+                    accentColor: DesignTokens.errorRed,
+                    settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")
+                )
+            } else {
+                activeContentBody
+            }
+        }
+        .onChange(of: isSearchFocused) { _, focused in
+            shellState.isTextInputActive = focused
+        }
+        .onDisappear {
+            if isSearchFocused {
+                shellState.isTextInputActive = false
+            }
+        }
+        .onAppear {
+            store.refreshAccessState()
+        }
+    }
+
+    private var activeContentBody: some View {
+        VStack(spacing: DesignTokens.s8) {
+            if store.accessState == .ask {
+                HStack(spacing: DesignTokens.s8) {
+                    Image(systemName: "hand.raised")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DesignTokens.focusAmber)
+                    Text("毎回確認モードのため自動取得を停止中です。")
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.secondaryText)
+                    Spacer(minLength: 0)
+                    Button("今すぐ1件取得") {
+                        if store.captureCurrentPasteboardOnce(force: true) {
+                            onFeedback()
+                        }
+                    }
+                    .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+                }
+                .padding(.horizontal, DesignTokens.s8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(DesignTokens.focusAmber.opacity(0.14))
+                )
             }
 
             let filtered = store.filteredEntries(query: query, kindFilter: kindFilter)
             if filtered.isEmpty {
-                Spacer(minLength: 0)
-                Text(query.isEmpty ? "まだ履歴がありません（コピー後に反映されます）" : "該当する履歴がありません")
-                    .font(DesignTokens.captionFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                Spacer(minLength: 0)
+                ModuleStateView(
+                    state: .empty,
+                    title: query.isEmpty ? "まだ履歴がありません" : "該当する履歴がありません",
+                    message: query.isEmpty ? "コピー後に反映されます。「今すぐ」で手動取り込みも可能です。" : "検索条件やフィルタを変更してお試しください。",
+                    systemImage: "doc.on.clipboard",
+                    accentColor: DesignTokens.toolsCyan
+                )
             } else {
                 ScrollView {
                     LazyVStack(spacing: DesignTokens.s4) {
@@ -162,8 +195,6 @@ public struct ClipboardModuleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func kindFilterPill(title: String, kind: ClipboardItemKind?) -> some View {
@@ -175,10 +206,10 @@ public struct ClipboardModuleView: View {
                 .font(DesignTokens.microFont)
                 .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                 .padding(.horizontal, 7)
-                .padding(.vertical, 4)
+                .frame(height: 24)
                 .background(
                     Capsule()
-                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.06))
+                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.08))
                 )
         }
         .buttonStyle(.plain)
@@ -234,7 +265,7 @@ public struct ClipboardModuleView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
     }
 }

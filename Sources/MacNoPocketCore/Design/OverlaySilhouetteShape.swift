@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// Continuous-curve overlay silhouette shared by SwiftUI clipping, rim strokes,
-/// and AppKit click-through hit testing.
+/// Continuous-curve Dynamic Island silhouette shared by SwiftUI shape morphing,
+/// rim strokes, clipping, and AppKit click-through hit testing.
+///
+/// Conforms to `Animatable` so `shoulderRadius` (concave bezel ears/fillets) and
+/// `bottomCornerRadius` morph seamlessly alongside animated frame `width` and `height`.
 public struct OverlaySilhouetteShape: Shape, Sendable {
     public var isNotched: Bool
     public var isExpanded: Bool
@@ -9,6 +12,14 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
     public var notchHeight: CGFloat
     public var shoulderRadius: CGFloat
     public var bottomCornerRadius: CGFloat
+
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(shoulderRadius, bottomCornerRadius) }
+        set {
+            shoulderRadius = newValue.first
+            bottomCornerRadius = newValue.second
+        }
+    }
 
     public init(
         isNotched: Bool,
@@ -43,11 +54,7 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
                 .cgPath
         }
 
-        if isExpanded {
-            return expandedNotchedPath(in: rect)
-        } else {
-            return collapsedNotchedPath(in: rect)
-        }
+        return notchedPath(in: rect)
     }
 
     /// Generates the silhouette path in AppKit coordinates for NSView hit testing.
@@ -60,40 +67,41 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
         return swiftUIPath.copy(using: &flip) ?? swiftUIPath
     }
 
-    private func collapsedNotchedPath(in rect: CGRect) -> CGPath {
+    /// Unified topology morphing smoothly from physical hardware notch size to expanded Dynamic Island.
+    /// Concave top ears flare naturally out to the top bezel/menu bar while bottom corners curve smoothly.
+    private func notchedPath(in rect: CGRect) -> CGPath {
         let w = rect.width
         let h = rect.height
-        let ear = min(shoulderRadius, h * 0.45, w * 0.14)
-        let botR = min(bottomCornerRadius, h * 0.60, (w - 2 * ear) / 2)
+        let ear = max(0, min(shoulderRadius, h * 0.38, w * 0.14))
+        let botR = max(0, min(bottomCornerRadius, h * 0.48, max(0, (w - 2 * ear) / 2)))
 
         let path = CGMutablePath()
-        // Start at top-left bezel flare
         path.move(to: CGPoint(x: 0, y: 0))
-        // Concave upper-left shoulder curving down into the left vertical edge
+        // Concave upper-left fillet from bezel downward into the left vertical edge.
         path.addCurve(
             to: CGPoint(x: ear, y: ear),
             control1: CGPoint(x: ear * 0.58, y: 0),
             control2: CGPoint(x: ear, y: ear * 0.42)
         )
-        // Left edge down to bottom-left corner
+        // Left vertical edge down to bottom-left corner.
         path.addLine(to: CGPoint(x: ear, y: h - botR))
-        // Smooth bottom-left corner
+        // Continuous bottom-left corner.
         path.addCurve(
             to: CGPoint(x: ear + botR, y: h),
             control1: CGPoint(x: ear, y: h - botR * 0.40),
             control2: CGPoint(x: ear + botR * 0.40, y: h)
         )
-        // Bottom edge
+        // Bottom edge.
         path.addLine(to: CGPoint(x: w - ear - botR, y: h))
-        // Smooth bottom-right corner
+        // Continuous bottom-right corner.
         path.addCurve(
             to: CGPoint(x: w - ear, y: h - botR),
             control1: CGPoint(x: w - ear - botR * 0.40, y: h),
             control2: CGPoint(x: w - ear, y: h - botR * 0.40)
         )
-        // Right edge up to shoulder
+        // Right vertical edge up to concave fillet.
         path.addLine(to: CGPoint(x: w - ear, y: ear))
-        // Concave upper-right shoulder flaring out to top bezel
+        // Concave upper-right fillet flaring back out to the top bezel.
         path.addCurve(
             to: CGPoint(x: w, y: 0),
             control1: CGPoint(x: w - ear, y: ear * 0.42),
@@ -102,56 +110,10 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
         path.closeSubpath()
         return path
     }
-
-    /// Bezel-integrated Dynamic Island expansion silhouette:
-    /// Concave top ears smoothly flare from the top bezel down into vertical sides and
-    /// concentric bottom corners, allowing tabs and controls to sit flush beside the hardware notch.
-    private func expandedNotchedPath(in rect: CGRect) -> CGPath {
-        let w = rect.width
-        let h = rect.height
-        let ear = min(shoulderRadius, max(8, notchHeight * 0.45), w * 0.08)
-        let botR = min(bottomCornerRadius, h * 0.40, (w - 2 * ear) / 2)
-
-        let path = CGMutablePath()
-        // Start at top-left bezel flare
-        path.move(to: CGPoint(x: 0, y: 0))
-        // Concave upper-left shoulder curving seamlessly down into left panel edge
-        path.addCurve(
-            to: CGPoint(x: ear, y: ear),
-            control1: CGPoint(x: ear * 0.60, y: 0),
-            control2: CGPoint(x: ear, y: ear * 0.40)
-        )
-        // Left vertical edge down to bottom-left corner
-        path.addLine(to: CGPoint(x: ear, y: h - botR))
-        // Continuous bottom-left corner
-        path.addCurve(
-            to: CGPoint(x: ear + botR, y: h),
-            control1: CGPoint(x: ear, y: h - botR * 0.40),
-            control2: CGPoint(x: ear + botR * 0.40, y: h)
-        )
-        // Bottom edge
-        path.addLine(to: CGPoint(x: w - ear - botR, y: h))
-        // Continuous bottom-right corner
-        path.addCurve(
-            to: CGPoint(x: w - ear, y: h - botR),
-            control1: CGPoint(x: w - ear - botR * 0.40, y: h),
-            control2: CGPoint(x: w - ear, y: h - botR * 0.40)
-        )
-        // Right vertical edge up to concave shoulder
-        path.addLine(to: CGPoint(x: w - ear, y: ear))
-        // Concave upper-right shoulder flaring back out to top bezel
-        path.addCurve(
-            to: CGPoint(x: w, y: 0),
-            control1: CGPoint(x: w - ear, y: ear * 0.40),
-            control2: CGPoint(x: w - ear * 0.60, y: 0)
-        )
-        path.closeSubpath()
-        return path
-    }
 }
 
-/// Applies concentric rounded card styling: uses native ConcentricRectangle on macOS 26+
-/// and exact `outer - inset` rounded rectangle math on macOS 14–15.
+/// Applies concentric rounded card styling on pure black outer shells:
+/// native `ConcentricRectangle` on macOS 26+ and exact `outer - inset` rounded rect on macOS 14–15.
 public struct ConcentricCardModifier: ViewModifier {
     public let outerRadius: CGFloat
     public let inset: CGFloat

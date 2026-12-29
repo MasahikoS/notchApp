@@ -4,7 +4,7 @@ import SwiftUI
 import Translation
 #endif
 
-/// On-device Speech transcription (`requiresOnDeviceRecognition = true`) + macOS 15+/26+ local Translation (Spec §2.12).
+/// On-device Speech transcription (`requiresOnDeviceRecognition = true`) + macOS 15+/26+ local Translation.
 public struct VoiceModuleView: View {
     @Bindable public var store: VoiceStore
     public let shellState: PocketShellState
@@ -26,86 +26,77 @@ public struct VoiceModuleView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Controls row: Language picker | Record/Stop | Recording indicator | Translate | Clear
-            HStack(spacing: 6) {
-                ForEach(VoiceLanguage.allCases) { lang in
-                    let selected = store.language == lang
-                    Button {
-                        if !store.isRecording {
-                            store.language = lang
-                            onFeedback()
-                        }
-                    } label: {
-                        Text(lang.label)
-                            .font(DesignTokens.microFont)
-                            .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(
-                                Capsule()
-                                    .fill(selected ? DesignTokens.devBlue.opacity(0.28) : Color.white.opacity(0.06))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.isRecording)
-                }
-
+        PocketModulePageTemplate {
+            ForEach(VoiceLanguage.allCases) { lang in
+                let selected = store.language == lang
                 Button {
-                    if store.isRecording {
-                        store.stopRecording()
+                    if !store.isRecording {
+                        store.language = lang
                         onFeedback()
-                    } else {
-                        Task {
-                            await store.startRecording()
-                            onFeedback()
-                        }
                     }
                 } label: {
-                    Label(store.isRecording ? "停止" : "録音開始", systemImage: store.isRecording ? "stop.fill" : "mic.fill")
+                    Text(lang.label)
                         .font(DesignTokens.microFont)
+                        .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
+                        .padding(.horizontal, DesignTokens.s8)
+                        .frame(height: 24)
+                        .background(
+                            Capsule()
+                                .fill(selected ? DesignTokens.devBlue.opacity(0.28) : Color.white.opacity(0.08))
+                        )
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: store.isRecording ? DesignTokens.errorRed : DesignTokens.devBlue, compact: true))
+                .buttonStyle(.plain)
+                .disabled(store.isRecording)
+            }
 
+            Button {
                 if store.isRecording {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(DesignTokens.errorRed)
-                            .frame(width: 6, height: 6)
-                        Text("端末内認識中")
-                            .font(DesignTokens.microFont)
-                            .foregroundStyle(DesignTokens.errorRed)
-                    }
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    store.triggerTranslation()
+                    store.stopRecording()
                     onFeedback()
-                } label: {
-                    Label("→ \(store.language.translationTarget.label)", systemImage: "translate")
-                        .font(DesignTokens.microFont)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .disabled(store.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isTranslating)
-
-                if !store.transcript.isEmpty || !store.translatedText.isEmpty {
-                    Button("クリア") {
-                        store.clear()
+                } else {
+                    Task {
+                        await store.startRecording()
+                        onFeedback()
                     }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
+                }
+            } label: {
+                Label(store.isRecording ? "停止" : "録音開始", systemImage: store.isRecording ? "stop.fill" : "mic.fill")
+            }
+            .buttonStyle(PocketAccentButtonStyle(accent: store.isRecording ? DesignTokens.errorRed : DesignTokens.devBlue))
+
+            if store.isRecording {
+                HStack(spacing: DesignTokens.s4) {
+                    Circle()
+                        .fill(DesignTokens.errorRed)
+                        .frame(width: 6, height: 6)
+                    Text("認識中")
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.errorRed)
                 }
             }
 
+            Spacer(minLength: 0)
+
+            Button {
+                store.triggerTranslation()
+                onFeedback()
+            } label: {
+                Label("→ \(store.language.translationTarget.label)", systemImage: "translate")
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+            .disabled(store.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isTranslating)
+
+            if !store.transcript.isEmpty || !store.translatedText.isEmpty {
+                Button("クリア") {
+                    store.clear()
+                }
+                .buttonStyle(.plain)
+                .font(DesignTokens.microFont)
+                .foregroundStyle(DesignTokens.tertiaryText)
+            }
+        } content: {
             contentArea
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .modifier(LocalTranslationBridgeModifier(store: store))
         .onChange(of: isEditorFocused) { _, focused in
             shellState.isTextInputActive = focused
@@ -153,15 +144,15 @@ public struct VoiceModuleView: View {
                 store.permissionState = .notRequested
             }
         case .ready, .notRequested:
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: DesignTokens.s8) {
+                VStack(alignment: .leading, spacing: DesignTokens.s4) {
                     TextEditor(text: $store.transcript)
                         .font(DesignTokens.captionFont)
                         .scrollContentBackground(.hidden)
                         .padding(5)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.07))
+                                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
                         )
                         .overlay(alignment: .topLeading) {
                             if store.transcript.isEmpty {
@@ -196,10 +187,9 @@ public struct VoiceModuleView: View {
                     }
                 }
 
-                // Local translation output pane
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: DesignTokens.s4) {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: DesignTokens.s4) {
                             if store.isTranslating {
                                 ProgressView()
                                     .controlSize(.small)
@@ -229,7 +219,7 @@ public struct VoiceModuleView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.05))
+                            .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
                     )
 
                     HStack {

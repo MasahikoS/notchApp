@@ -55,10 +55,10 @@ public final class CorePreferences {
         }
     }
 
-    /// Hover enter delay before expanding (default: 0.12s).
+    /// Hover dwell delay strictly inside the physical notch rect before expanding (default: 0.08s).
     public var hoverOpenDelay: Double {
         didSet {
-            let clamped = min(0.50, max(0.05, hoverOpenDelay))
+            let clamped = min(0.30, max(0.04, hoverOpenDelay))
             if clamped != hoverOpenDelay {
                 hoverOpenDelay = clamped
                 return
@@ -134,8 +134,8 @@ public final class CorePreferences {
 
         self.preferClearGlassOnTahoe = defaults.object(forKey: Keys.preferClearGlassOnTahoe) as? Bool ?? false
 
-        let storedDelay = defaults.object(forKey: Keys.hoverOpenDelay) as? Double ?? 0.12
-        self.hoverOpenDelay = min(0.50, max(0.05, storedDelay))
+        let storedDelay = defaults.object(forKey: Keys.hoverOpenDelay) as? Double ?? 0.08
+        self.hoverOpenDelay = min(0.30, max(0.04, storedDelay))
 
         let storedHysteresis = defaults.object(forKey: Keys.hoverExitHysteresis) as? Double ?? 0.25
         self.hoverExitHysteresis = min(1.0, max(0.15, storedHysteresis))

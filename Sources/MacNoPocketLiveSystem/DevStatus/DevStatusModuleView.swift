@@ -2,7 +2,7 @@ import AppKit
 import MacNoPocketCore
 import SwiftUI
 
-/// Local AI / IDE status monitor view (Spec §2.10).
+/// Local AI / IDE status monitor view.
 /// Strictly displays ONLY received local fields — never fabricates token/cost/quota statistics.
 public struct DevStatusModuleView: View {
     @Bindable public var store: DevStatusStore
@@ -20,73 +20,67 @@ public struct DevStatusModuleView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Connection header bar
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(store.isListening ? DesignTokens.shelfMint : DesignTokens.tertiaryText)
-                    .frame(width: 6, height: 6)
-                Text(store.isListening ? "ローカルソケット待受中（0600）" : "待受停止")
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.secondaryText)
+        PocketModulePageTemplate {
+            Circle()
+                .fill(store.isListening ? DesignTokens.shelfMint : DesignTokens.tertiaryText)
+                .frame(width: 6, height: 6)
+            Text(store.isListening ? "ローカルソケット待受中（0600）" : "待受停止")
+                .font(DesignTokens.microFont)
+                .foregroundStyle(DesignTokens.secondaryText)
 
-                Spacer(minLength: 0)
+            Spacer(minLength: 0)
 
-                Button("パスをコピー") {
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.setString(store.socketPath, forType: .string)
-                    onFeedback()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .help(store.socketPath)
-
-                Button("JSON 再読込") {
-                    store.reloadJSONFileIfPresent()
-                    onFeedback()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                if store.currentEvent != nil {
-                    Button("クリア") {
-                        store.clear()
-                    }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                }
+            Button("パスをコピー") {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(store.socketPath, forType: .string)
+                onFeedback()
             }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+            .help(store.socketPath)
 
+            Button("JSON 再読込") {
+                store.reloadJSONFileIfPresent()
+                onFeedback()
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+
+            if store.currentEvent != nil {
+                Button("クリア") {
+                    store.clear()
+                }
+                .buttonStyle(.plain)
+                .font(DesignTokens.microFont)
+                .foregroundStyle(DesignTokens.tertiaryText)
+            }
+        } content: {
             if let event = store.currentEvent {
-                activeEventCard(event)
+                VStack(alignment: .leading, spacing: DesignTokens.s8) {
+                    activeEventCard(event)
 
-                if store.recentEvents.count > 1 {
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(Array(store.recentEvents.dropFirst().prefix(4).enumerated()), id: \.offset) { _, item in
-                                historyRow(item)
+                    if store.recentEvents.count > 1 {
+                        ScrollView {
+                            LazyVStack(spacing: DesignTokens.s4) {
+                                ForEach(Array(store.recentEvents.dropFirst().prefix(4).enumerated()), id: \.offset) { _, item in
+                                    historyRow(item)
+                                }
                             }
                         }
+                        .scrollIndicators(.hidden)
+                    } else {
+                        Spacer(minLength: 0)
                     }
-                    .scrollIndicators(.hidden)
-                } else {
-                    Spacer(minLength: 0)
                 }
             } else {
                 ModuleStateView(
                     state: .empty,
                     title: "待機中（AI / IDE —）",
-                    message: "status.sock（Unix Socket・上限 64KB）または status.json へローカル送信すると状態・進捗を表示します。トークン数や料金の推測表示は行いません。",
+                    message: "status.sock（Unix Socket・上限 64KB）または status.json へ送信すると状態を表示します。",
                     systemImage: "terminal",
                     accentColor: DesignTokens.devBlue
                 )
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onAppear {
             store.reloadJSONFileIfPresent()
         }
@@ -129,7 +123,7 @@ public struct DevStatusModuleView: View {
             }
 
             if let progress = event.progress {
-                HStack(spacing: 8) {
+                HStack(spacing: DesignTokens.s8) {
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
                             Capsule()
@@ -151,7 +145,7 @@ public struct DevStatusModuleView: View {
         .padding(DesignTokens.s8)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)

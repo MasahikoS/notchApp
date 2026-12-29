@@ -23,74 +23,73 @@ public struct ImageConverterModuleView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.s8) {
-            HStack(spacing: DesignTokens.s8) {
-                Button {
-                    let urls = FileDialogHelper.pickFiles(
-                        shellState: shellState,
-                        allowedContentTypes: [.image],
-                        allowsMultipleSelection: true,
-                        title: "変換する画像を選択"
-                    )
-                    store.addFiles(urls)
-                } label: {
-                    Label("画像を追加", systemImage: "plus")
-                        .font(DesignTokens.microFont)
+        PocketModulePageTemplate {
+            Button {
+                let urls = FileDialogHelper.pickFiles(
+                    shellState: shellState,
+                    allowedContentTypes: [.image],
+                    allowsMultipleSelection: true,
+                    title: "変換する画像を選択"
+                )
+                store.addFiles(urls)
+            } label: {
+                Label("画像を追加", systemImage: "plus")
+            }
+            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
+
+            Picker("形式", selection: $store.format) {
+                ForEach(ImageExportFormat.allCases) { fmt in
+                    Text(fmt.isSupportedBySystemImageIO ? fmt.displayName : "\(fmt.displayName)（非対応）")
+                        .tag(fmt)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 92)
 
-                Picker("形式", selection: $store.format) {
-                    ForEach(ImageExportFormat.allCases) { fmt in
-                        Text(fmt.isSupportedBySystemImageIO ? fmt.displayName : "\(fmt.displayName)（非対応）")
-                            .tag(fmt)
-                    }
+            if store.format.supportsLossyQuality {
+                HStack(spacing: DesignTokens.s4) {
+                    Text("\(Int((store.quality * 100).rounded()))%")
+                        .font(DesignTokens.microFont.monospacedDigit())
+                        .foregroundStyle(DesignTokens.secondaryText)
+                        .frame(width: 30, alignment: .trailing)
+                    Slider(value: $store.quality, in: 0.1...1.0, step: 0.05)
+                        .controlSize(.mini)
+                        .frame(width: 66)
                 }
-                .labelsHidden()
-                .frame(width: 110)
-
-                if store.format.supportsLossyQuality {
-                    HStack(spacing: 4) {
-                        Text("\(Int((store.quality * 100).rounded()))%")
-                            .font(DesignTokens.microFont.monospacedDigit())
-                            .foregroundStyle(DesignTokens.secondaryText)
-                            .frame(width: 32, alignment: .trailing)
-                        Slider(value: $store.quality, in: 0.1...1.0, step: 0.05)
-                            .frame(width: 80)
-                    }
-                }
-
-                Toggle("リサイズ", isOn: $store.isResizeEnabled)
-                    .toggleStyle(.checkbox)
-                    .font(DesignTokens.microFont)
-
-                if store.isResizeEnabled {
-                    HStack(spacing: 3) {
-                        TextField("1600", text: $store.maxDimensionText)
-                            .textFieldStyle(.plain)
-                            .font(DesignTokens.microFont.monospacedDigit())
-                            .foregroundStyle(DesignTokens.primaryText)
-                            .frame(width: 38)
-                            .focused($isDimensionFocused)
-                        Text("px")
-                            .font(DesignTokens.microFont)
-                            .foregroundStyle(DesignTokens.tertiaryText)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.white.opacity(increaseContrast ? 0.28 : 0.14), lineWidth: 0.6)
-                    )
-                }
-
-                Spacer(minLength: 0)
             }
 
+            Toggle("リサイズ", isOn: $store.isResizeEnabled)
+                .toggleStyle(.checkbox)
+                .controlSize(.mini)
+                .font(DesignTokens.microFont)
+
+            if store.isResizeEnabled {
+                HStack(spacing: 3) {
+                    TextField("1600", text: $store.maxDimensionText)
+                        .textFieldStyle(.plain)
+                        .font(DesignTokens.microFont.monospacedDigit())
+                        .foregroundStyle(DesignTokens.primaryText)
+                        .frame(width: 36)
+                        .focused($isDimensionFocused)
+                    Text("px")
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.tertiaryText)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                )
+            }
+
+            Spacer(minLength: 0)
+        } content: {
             if store.viewState == .loading {
                 ModuleStateView(
                     state: .loading,
@@ -115,88 +114,86 @@ public struct ImageConverterModuleView: View {
                 ModuleStateView(
                     state: .empty,
                     title: "画像形式変換",
-                    message: "単一または複数の画像をドロップ／追加し、PNG / JPEG / HEIC / TIFF へ別名保存できます（WebP は環境依存）。",
+                    message: "画像をドロップ／追加し、PNG / JPEG / HEIC / TIFF へ別名保存できます（WebP は環境依存）。",
                     systemImage: "photo.on.rectangle.angled",
                     accentColor: DesignTokens.toolsCyan
                 )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: DesignTokens.s4) {
-                        ForEach(Array(store.selectedFiles.enumerated()), id: \.element) { idx, url in
-                            HStack(spacing: DesignTokens.s8) {
-                                Image(systemName: "photo")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(DesignTokens.toolsCyan)
-                                Text(url.lastPathComponent)
-                                    .font(DesignTokens.captionFont)
-                                    .foregroundStyle(DesignTokens.primaryText)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer(minLength: 0)
-                                Button {
-                                    store.removeFile(at: idx)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(DesignTokens.tertiaryText)
+                VStack(spacing: DesignTokens.s8) {
+                    ScrollView {
+                        LazyVStack(spacing: DesignTokens.s4) {
+                            ForEach(Array(store.selectedFiles.enumerated()), id: \.element) { idx, url in
+                                HStack(spacing: DesignTokens.s8) {
+                                    Image(systemName: "photo")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(DesignTokens.toolsCyan)
+                                    Text(url.lastPathComponent)
+                                        .font(DesignTokens.captionFont)
+                                        .foregroundStyle(DesignTokens.primaryText)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                    Button {
+                                        store.removeFile(at: idx)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(DesignTokens.tertiaryText)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                .padding(.horizontal, DesignTokens.s8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                                )
                             }
-                            .padding(.horizontal, DesignTokens.s8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    HStack(spacing: DesignTokens.s8) {
+                        Button(store.outputDirectory?.lastPathComponent ?? "元フォルダに別名保存") {
+                            store.outputDirectory = FileDialogHelper.pickFolder(
+                                shellState: shellState,
+                                title: "出力先フォルダを選択"
                             )
                         }
-                    }
-                }
-                .scrollIndicators(.hidden)
+                        .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
-                HStack(spacing: DesignTokens.s8) {
-                    Button(store.outputDirectory?.lastPathComponent ?? "元フォルダに別名保存") {
-                        store.outputDirectory = FileDialogHelper.pickFolder(
-                            shellState: shellState,
-                            title: "出力先フォルダを選択"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-
-                    if !store.results.isEmpty {
-                        Text("\(store.results.count) 件保存完了")
-                            .font(DesignTokens.microFont.monospacedDigit())
-                            .foregroundStyle(DesignTokens.shelfMint)
-                        Button("Finder") {
-                            store.revealOutputsInFinder()
+                        if !store.results.isEmpty {
+                            Text("\(store.results.count) 件保存完了")
+                                .font(DesignTokens.microFont.monospacedDigit())
+                                .foregroundStyle(DesignTokens.shelfMint)
+                            Button("Finder") {
+                                store.revealOutputsInFinder()
+                            }
+                            .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
 
-                    Spacer(minLength: 0)
+                        Spacer(minLength: 0)
 
-                    Button("クリア") {
-                        store.clear()
-                    }
-                    .buttonStyle(.plain)
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-
-                    Button("変換を実行") {
-                        Task {
-                            await store.convertAll()
-                            onFeedback()
+                        Button("クリア") {
+                            store.clear()
                         }
+                        .buttonStyle(.plain)
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.tertiaryText)
+
+                        Button("変換を実行") {
+                            Task {
+                                await store.convertAll()
+                                onFeedback()
+                            }
+                        }
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                        .disabled(!store.format.isSupportedBySystemImageIO)
                     }
-                    .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
-                    .disabled(!store.format.isSupportedBySystemImageIO)
                 }
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onChange(of: isDimensionFocused) { _, focused in
             shellState.isTextInputActive = focused
         }

@@ -122,10 +122,18 @@ public final class PocketShellState {
     /// Logical expansion state (used for hit-testing, polling, and lifecycle callbacks).
     public var isExpanded: Bool = false
 
-    /// Staggered outer glass silhouette state (opens first, closes after `contentFadeOut`).
+    /// Keeps the opaque black shell visible throughout the entire expand & collapse morph,
+    /// hiding it cleanly only after retraction settles into the physical notch.
+    public var isShellVisible: Bool = false
+
+    /// Staggered outer black silhouette morph state (expands first, retracts after content dissolves).
     public var isShellExpanded: Bool = false
 
-    /// Staggered inner content visibility state (fades in after `contentRevealDelay`, fades out first on collapse).
+    /// Tracks transition direction so inner content applies opening (scale 0.94/blur 5/y -6)
+    /// vs closing (scale 0.97/blur 4/y -2) styling cleanly.
+    public var isExpandingMotion: Bool = true
+
+    /// Staggered inner content visibility state (reveals after `contentRevealDelay`, dissolves first on collapse).
     public var isContentVisible: Bool = false
 
     public var visibleTabs: [PocketTab] = PocketTab.defaultVisibleTabs {
@@ -164,7 +172,9 @@ public final class PocketShellState {
     /// Sets logical, shell, and content states synchronously for deterministic preview rendering.
     public func setExpandedImmediatelyForPreview(_ expanded: Bool) {
         isExpanded = expanded
+        isShellVisible = expanded
         isShellExpanded = expanded
+        isExpandingMotion = expanded
         isContentVisible = expanded
     }
 

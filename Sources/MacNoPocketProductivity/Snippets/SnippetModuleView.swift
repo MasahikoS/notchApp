@@ -40,29 +40,17 @@ public struct SnippetModuleView: View {
     }
 
     public var body: some View {
-        Group {
+        PocketModulePageTemplate {
             if isEditing {
-                editorView
+                Text(editingID == nil ? "定型文を追加" : "定型文を編集")
+                    .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.primaryText)
+                Spacer(minLength: 0)
+                Text("{{date}} {{date_jp}} {{time}} {{clipboard}}")
+                    .font(DesignTokens.microFont)
+                    .foregroundStyle(DesignTokens.tertiaryText)
+                    .lineLimit(1)
             } else {
-                listView
-            }
-        }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
-        .onChange(of: isInputFocused) { _, focused in
-            shellState.isTextInputActive = focused
-        }
-        .onDisappear {
-            if isInputFocused {
-                shellState.isTextInputActive = false
-            }
-        }
-    }
-
-    private var listView: some View {
-        VStack(spacing: DesignTokens.s8) {
-            HStack(spacing: DesignTokens.s8) {
                 HStack(spacing: DesignTokens.s4) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
@@ -74,22 +62,42 @@ public struct SnippetModuleView: View {
                         .focused($isInputFocused)
                 }
                 .padding(.horizontal, DesignTokens.s8)
-                .padding(.vertical, DesignTokens.s4)
+                .frame(height: DesignTokens.toolbarButtonHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
                 )
 
                 Button {
                     startNewSnippet()
                 } label: {
                     Label("追加", systemImage: "plus")
-                        .font(DesignTokens.microFont)
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, compact: true))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
             }
-            .fixedSize(horizontal: false, vertical: true)
+        } content: {
+            if isEditing {
+                editorContent
+            } else {
+                listContent
+            }
+        }
+        .onChange(of: isInputFocused) { _, focused in
+            shellState.isTextInputActive = focused
+        }
+        .onDisappear {
+            if isInputFocused {
+                shellState.isTextInputActive = false
+            }
+        }
+    }
 
+    private var listContent: some View {
+        VStack(spacing: DesignTokens.s8) {
             if !store.categories.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: DesignTokens.s4) {
@@ -99,7 +107,7 @@ public struct SnippetModuleView: View {
                         }
                     }
                 }
-                .frame(height: 24)
+                .frame(height: 22)
             }
 
             let filtered = store.filteredSnippets(query: query, category: selectedCategory)
@@ -107,20 +115,21 @@ public struct SnippetModuleView: View {
                 ModuleStateView(
                     state: .empty,
                     title: "定型文がありません",
-                    message: "よく使う文章やテンプレートをローカル保存できます。{{date}} / {{date_jp}} / {{time}} の展開に対応。",
+                    message: "よく使う文章やテンプレートをローカル保存できます。{{date}} / {{time}} の展開に対応。",
                     systemImage: "text.badge.plus",
                     accentColor: DesignTokens.toolsCyan,
                     actionTitle: "最初の定型文を作成"
                 ) {
                     startNewSnippet()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if filtered.isEmpty {
-                Spacer(minLength: 0)
-                Text("条件に一致する定型文がありません")
-                    .font(DesignTokens.captionFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                Spacer(minLength: 0)
+                ModuleStateView(
+                    state: .empty,
+                    title: "一致する定型文がありません",
+                    message: "検索キーワードまたはカテゴリを変更してください。",
+                    systemImage: "magnifyingglass",
+                    accentColor: DesignTokens.toolsCyan
+                )
             } else {
                 ScrollView {
                     LazyVStack(spacing: DesignTokens.s4) {
@@ -136,34 +145,43 @@ public struct SnippetModuleView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var editorView: some View {
+    private var editorContent: some View {
         VStack(alignment: .leading, spacing: DesignTokens.s8) {
-            HStack {
-                Text(editingID == nil ? "定型文を追加" : "定型文を編集")
-                    .font(DesignTokens.captionFont)
-                    .foregroundStyle(DesignTokens.primaryText)
-                Spacer()
-                Text("{{date}} {{date_jp}} {{time}} {{clipboard}}")
-                    .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                    .lineLimit(1)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
             HStack(spacing: DesignTokens.s8) {
                 TextField("タイトル", text: $draftTitle)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.primaryText)
+                    .padding(.horizontal, DesignTokens.s8)
+                    .frame(height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                    )
                     .focused($isInputFocused)
-                TextField("短縮キーワード（任意）", text: $draftKeyword)
-                    .textFieldStyle(.roundedBorder)
+
+                TextField("短縮キーワード", text: $draftKeyword)
+                    .textFieldStyle(.plain)
                     .font(DesignTokens.captionFont)
-                    .frame(width: 132)
+                    .foregroundStyle(DesignTokens.primaryText)
+                    .padding(.horizontal, DesignTokens.s8)
+                    .frame(width: 118, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                    )
                     .focused($isInputFocused)
+
                 TextField("カテゴリ", text: $draftCategory)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .font(DesignTokens.captionFont)
-                    .frame(width: 96)
+                    .foregroundStyle(DesignTokens.primaryText)
+                    .padding(.horizontal, DesignTokens.s8)
+                    .frame(width: 88, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                    )
                     .focused($isInputFocused)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -175,7 +193,11 @@ public struct SnippetModuleView: View {
                 .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
                 )
                 .focused($isInputFocused)
 
@@ -184,8 +206,7 @@ public struct SnippetModuleView: View {
                     isEditing = false
                     isInputFocused = false
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
                 Spacer()
 
@@ -212,7 +233,7 @@ public struct SnippetModuleView: View {
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.06))
+                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.08))
                 )
         }
         .buttonStyle(.plain)
@@ -290,7 +311,7 @@ public struct SnippetModuleView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
     }
 

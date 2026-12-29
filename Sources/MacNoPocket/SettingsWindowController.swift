@@ -164,27 +164,14 @@ private struct CoreSettingsView: View {
                 }
             }
 
-            Section("外観・Liquid Glass・折りたたみ表示") {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("スモーク濃度（可読性保護ティント）")
-                        Spacer()
-                        Text("\(Int((preferences.glassSmokeIntensity * 100).rounded()))%")
-                            .font(.body.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: $preferences.glassSmokeIntensity, in: 0.25...0.75, step: 0.01)
-                }
-
-                Toggle("macOS 26 Tahoe で Clear ガラスを優先", isOn: $preferences.preferClearGlassOnTahoe)
-
+            Section("外観・ノッチ一体型デザイン・折りたたみ表示") {
                 Picker("ノッチなし画面の閉状態", selection: $preferences.nonNotchedCollapsedStyle) {
                     ForEach(NonNotchedCollapsedStyle.allCases) { style in
                         Text(style.localizedTitle).tag(style)
                     }
                 }
 
-                Text("物理ノッチがある画面では、閉状態は完全非表示（カーソル進入時のみ展開）になります。背景は真っ黒な不透明塗りつぶしにせず、背後の作業ウィンドウがわずかに透過・屈折する質感になります。")
+                Text("展開パネルは物理ノッチ・黒メニューバーに完全に溶け込む不透明ブラックで統一し、ノッチそのものが下へ滑らかに広がる Dynamic Island 風モーフィングを採用しています。物理ノッチがある画面では閉状態は完全非表示になります。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -192,13 +179,13 @@ private struct CoreSettingsView: View {
             Section("操作・アニメーション・Haptic") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("ホバー展開遅延")
+                        Text("ノッチ進入判定時間")
                         Spacer()
                         Text(String(format: "%.2f 秒", preferences.hoverOpenDelay))
                             .font(.body.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $preferences.hoverOpenDelay, in: 0.05...0.50, step: 0.01)
+                    Slider(value: $preferences.hoverOpenDelay, in: 0.04...0.30, step: 0.01)
                 }
 
                 Toggle("展開状態をピン留め（自動縮小しない）", isOn: $shellState.isPinned)
@@ -367,7 +354,7 @@ private struct CoreSettingsView: View {
 
             Section("アクセシビリティ状態（システム設定に連動）") {
                 LabeledContent("透明度を下げる") {
-                    Text(accessibility.reduceTransparency ? "ON（不透明チャコール）" : "OFF（透過ガラス）")
+                    Text(accessibility.reduceTransparency ? "ON（不透明ブラック）" : "OFF（不透明ブラック統一）")
                         .foregroundStyle(accessibility.reduceTransparency ? Color.orange : Color.secondary)
                 }
                 LabeledContent("コントラストを上げる") {

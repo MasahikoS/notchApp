@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Single source of truth for spacing, radii, typography, color accents, and motion.
-/// Strictly follows the 4pt scale and non-solid-black Liquid Glass design rules.
+/// Single source of truth for spacing, radii, typography, notch-unified black surfaces,
+/// unified toolbar geometry, and motion. Strictly follows the 4pt scale.
 public enum DesignTokens {
     // MARK: - 4pt Spacing Scale
     public static let s4: CGFloat = 4
@@ -14,11 +14,16 @@ public enum DesignTokens {
     public static let s48: CGFloat = 48
 
     // MARK: - Geometry & Concentric Radii
-    public static let expandedOuterRadius: CGFloat = 22
-    public static let collapsedNotchBottomRadius: CGFloat = 11
-    public static let collapsedNotchShoulderRadius: CGFloat = 9
+    public static let expandedOuterRadius: CGFloat = 24
+    public static let collapsedNotchBottomRadius: CGFloat = 10
+    public static let collapsedNotchShoulderRadius: CGFloat = 8
     public static let expandedNotchShoulderRadius: CGFloat = 14
     public static let expandedNotchStemMargin: CGFloat = 10
+
+    /// Transparent overshoot breathing room inside the fixed NSPanel so the 0.78 expand spring
+    /// (~1–2% overshoot) never clips against left, right, or bottom window edges.
+    public static let morphOvershootHorizontalMargin: CGFloat = 12
+    public static let morphOvershootBottomMargin: CGFloat = 12
 
     public static let floatingPillWidth: CGFloat = 176
     public static let floatingPillHeight: CGFloat = 22
@@ -34,7 +39,7 @@ public enum DesignTokens {
     /// Height of the integrated tab bar strip rendered strictly below the Top Safe Inset.
     public static let tabBarHeight: CGFloat = 32
 
-    /// Extra vertical breathing room below the physical hardware notch cutout.
+    /// Extra vertical breathing room below the physical hardware notch / menu bar.
     public static let expandedTopNotchExtraClearance: CGFloat = 4
 
     /// Bottom padding inside the expanded card below tab content.
@@ -59,6 +64,14 @@ public enum DesignTokens {
     public static let innerCardMinimumRadius: CGFloat = 10
     public static let tabBarCornerPadding: CGFloat = 4
 
+    // MARK: - Unified Module Page Template Constants (4pt Scale)
+    public static let moduleHorizontalPadding: CGFloat = s12
+    public static let moduleTopPadding: CGFloat = s8
+    public static let moduleBottomPadding: CGFloat = s12
+    public static let moduleToolbarHeight: CGFloat = 36
+    public static let moduleToolbarContentSpacing: CGFloat = s8
+    public static let toolbarButtonHeight: CGFloat = 26
+
     /// Returns the unified fixed body size for every tab so switching tabs never resizes or jumps the island.
     public static func expandedBodySize(for tab: PocketTab) -> CGSize {
         unifiedExpandedBodySize
@@ -73,7 +86,7 @@ public enum DesignTokens {
         max(minimum, outer - inset)
     }
 
-    // MARK: - Module Accent Colors (Spec §1.3)
+    // MARK: - Module Accent Colors
     public static let shelfMint = Color(red: 0.22, green: 0.84, blue: 0.62)
     public static let focusAmber = Color(red: 0.96, green: 0.72, blue: 0.25)
     public static let devBlue = Color(red: 0.38, green: 0.65, blue: 0.98)
@@ -81,13 +94,15 @@ public enum DesignTokens {
     public static let toolsCyan = Color(red: 0.42, green: 0.80, blue: 0.90)
     public static let errorRed = Color.red
 
-    // MARK: - Translucent Dark-Smoke Glass Tints (Never pitch #000000)
+    // MARK: - Notch-Unified Pure Black Outer Shell & Subtle Dark-Neutral Inner Surfaces
+    /// Solid pitch-black outer shell seamlessly merging with the physical MacBook notch & menu bar.
+    public static let notchSurfaceFill: Color = .black
+
     public static func clampedSmokeIntensity(_ value: Double) -> Double {
         min(0.75, max(0.25, value))
     }
 
-    /// AppKit tint color for NSGlassEffectView (macOS 26+).
-    /// Keeps transparency & refraction visible while protecting >=4.5:1 foreground contrast.
+    /// Legacy compatibility helper retained for non-shell utilities.
     public static func glassSmokeNSColor(
         smokeIntensity: Double,
         increaseContrast: Bool
@@ -97,7 +112,7 @@ public enum DesignTokens {
         return NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: alpha)
     }
 
-    /// SwiftUI smoke overlay for NSVisualEffectView fallback (macOS 14–15).
+    /// Legacy compatibility helper retained for non-shell utilities.
     public static func visualEffectTint(
         smokeIntensity: Double,
         increaseContrast: Bool
@@ -107,37 +122,55 @@ public enum DesignTokens {
         return Color(red: 0.08, green: 0.09, blue: 0.12).opacity(alpha)
     }
 
-    /// Accessibility fallback when "Reduce Transparency" is enabled: opaque dark charcoal.
+    /// Solid black fallback used for accessibility consistency with the notch-merged shell.
     public static func reduceTransparencyFill(increaseContrast: Bool) -> Color {
-        if increaseContrast {
-            return Color(red: 0.10, green: 0.11, blue: 0.14)
-        }
-        return Color(red: 0.13, green: 0.14, blue: 0.17)
+        .black
     }
 
-    /// Inner info card surface (intentionally non-glass to avoid stacking glass layers).
+    /// Subtle dark-neutral inner info card fill on pure black (~#111114 / #1C1C1F).
     public static func innerCardFill(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.11 : 0.06)
+        Color.white.opacity(increaseContrast ? 0.11 : 0.065)
     }
 
     public static func innerCardStroke(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.34 : 0.13)
+        Color.white.opacity(increaseContrast ? 0.30 : 0.11)
     }
 
-    /// Delicate specular glass rim highlight around the outer silhouette.
-    public static func rimGradient(increaseContrast: Bool) -> LinearGradient {
-        let topAlpha = increaseContrast ? 0.52 : 0.30
-        let midAlpha = increaseContrast ? 0.24 : 0.10
-        let bottomAlpha = increaseContrast ? 0.36 : 0.18
-        return LinearGradient(
-            colors: [
-                Color.white.opacity(topAlpha),
-                Color.white.opacity(midAlpha),
-                Color.white.opacity(bottomAlpha)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+    /// Subtle dark-neutral surface for toolbar controls, inputs, and secondary buttons on pure black.
+    public static func controlSurfaceFill(increaseContrast: Bool) -> Color {
+        Color.white.opacity(increaseContrast ? 0.16 : 0.09)
+    }
+
+    public static func controlSurfaceStroke(increaseContrast: Bool) -> Color {
+        Color.white.opacity(increaseContrast ? 0.32 : 0.15)
+    }
+
+    /// Subtle rim highlight around the outer black silhouette.
+    /// On notched displays, the top seam is completely clear so the island melts seamlessly into the hardware notch.
+    public static func rimGradient(isNotched: Bool = true, increaseContrast: Bool) -> LinearGradient {
+        if isNotched {
+            let sideAlpha = increaseContrast ? 0.32 : 0.09
+            let bottomAlpha = increaseContrast ? 0.38 : 0.11
+            return LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.0),
+                    .init(color: .clear, location: 0.14),
+                    .init(color: Color.white.opacity(sideAlpha), location: 0.55),
+                    .init(color: Color.white.opacity(bottomAlpha), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            return LinearGradient(
+                colors: [
+                    Color.white.opacity(increaseContrast ? 0.42 : 0.15),
+                    Color.white.opacity(increaseContrast ? 0.30 : 0.10)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
     }
 
     public static func rimLineWidth(increaseContrast: Bool) -> CGFloat {
@@ -149,9 +182,9 @@ public enum DesignTokens {
     public static let secondaryText = Color.white.opacity(0.76)
     public static let tertiaryText = Color.white.opacity(0.56)
 
-    // MARK: - Typography (Spec §1.3: default 13pt, min 10pt, no UltraLight/Thin/Light)
+    // MARK: - Typography (default 13pt, min 10pt, no UltraLight/Thin/Light)
     public static let bodyFont = Font.system(size: 13, weight: .regular)
-    public static let bodyLineSpacing: CGFloat = 3 // 13pt + 3pt ≈ 16pt leading
+    public static let bodyLineSpacing: CGFloat = 3
     public static let titleFont = Font.system(size: 14, weight: .semibold)
     public static let headlineFont = Font.system(size: 15, weight: .semibold)
     public static let timerLargeFont = Font.system(size: 26, weight: .bold).monospacedDigit()
@@ -173,7 +206,70 @@ public enum DesignTokens {
     }
 }
 
-/// High-legibility translucent tinted primary action button that stays crisp even on non-activating panels.
+/// Fixed-height (`26pt`) dark-neutral toolbar button style shared across all tabs so left-aligned
+/// action buttons (`+ ファイルを追加`, `+ PDF・画像を追加`, `+ 画像を追加`, etc.) align to the exact pixel.
+public struct PocketToolbarButtonStyle: ButtonStyle {
+    public let accent: Color?
+    public let increaseContrast: Bool
+
+    public init(accent: Color? = nil, increaseContrast: Bool = false) {
+        self.accent = accent
+        self.increaseContrast = increaseContrast
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PocketToolbarButtonBody(
+            configuration: configuration,
+            accent: accent,
+            increaseContrast: increaseContrast
+        )
+    }
+}
+
+private struct PocketToolbarButtonBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let configuration: ButtonStyle.Configuration
+    let accent: Color?
+    let increaseContrast: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let fillColor: Color = {
+            if !isEnabled {
+                return Color.white.opacity(0.04)
+            }
+            if let accent {
+                return accent.opacity(configuration.isPressed ? 0.34 : 0.22)
+            }
+            return configuration.isPressed
+                ? Color.white.opacity(increaseContrast ? 0.24 : 0.16)
+                : DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast)
+        }()
+        let strokeColor: Color = {
+            if !isEnabled {
+                return Color.white.opacity(0.08)
+            }
+            if let accent {
+                return accent.opacity(0.55)
+            }
+            return DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast)
+        }()
+
+        configuration.label
+            .font(DesignTokens.captionFont)
+            .foregroundStyle(isEnabled ? DesignTokens.primaryText : DesignTokens.tertiaryText)
+            .padding(.horizontal, DesignTokens.s8)
+            .frame(height: DesignTokens.toolbarButtonHeight)
+            .background(shape.fill(fillColor))
+            .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.7))
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .contentShape(shape)
+    }
+}
+
+/// High-legibility tinted primary action button that stays crisp on pitch-black surfaces.
 public struct PocketAccentButtonStyle: ButtonStyle {
     public let accent: Color
     public let compact: Bool
@@ -196,13 +292,14 @@ private struct PocketAccentButtonBody: View {
     let compact: Bool
 
     var body: some View {
+        let targetHeight: CGFloat = compact ? 24 : DesignTokens.toolbarButtonHeight
         configuration.label
             .font(compact ? DesignTokens.microFont : DesignTokens.captionFont)
             .foregroundStyle(isEnabled ? DesignTokens.primaryText : DesignTokens.tertiaryText)
-            .padding(.horizontal, compact ? 8 : 12)
-            .padding(.vertical, compact ? 4 : 4)
+            .padding(.horizontal, compact ? DesignTokens.s8 : DesignTokens.s12)
+            .frame(height: targetHeight)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(
                         isEnabled
                             ? accent.opacity(configuration.isPressed ? 0.44 : 0.30)
@@ -210,7 +307,7 @@ private struct PocketAccentButtonBody: View {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(
                         isEnabled ? accent.opacity(0.62) : Color.white.opacity(0.12),
                         lineWidth: 0.75
@@ -218,6 +315,6 @@ private struct PocketAccentButtonBody: View {
             )
             .opacity(configuration.isPressed ? 0.88 : 1.0)
             .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }

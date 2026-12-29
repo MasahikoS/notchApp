@@ -19,30 +19,26 @@ public struct CalendarModuleView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
-            HStack(spacing: DesignTokens.s8) {
-                Circle()
-                    .fill(DesignTokens.devBlue)
-                    .frame(width: 6, height: 6)
-                Text("次の予定（今後 36 時間）")
-                    .font(DesignTokens.captionFont)
-                    .foregroundStyle(DesignTokens.secondaryText)
+        PocketModulePageTemplate {
+            Circle()
+                .fill(DesignTokens.devBlue)
+                .frame(width: 6, height: 6)
+            Text("次の予定（今後 36 時間）")
+                .font(DesignTokens.captionFont)
+                .foregroundStyle(DesignTokens.secondaryText)
 
-                Spacer(minLength: 0)
+            Spacer(minLength: 0)
 
-                if store.authState == .authorized {
-                    Button {
-                        store.fetchUpcomingEvents()
-                        onFeedback()
-                    } label: {
-                        Label("更新", systemImage: "arrow.clockwise")
-                            .font(DesignTokens.microFont)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+            if store.authState == .authorized {
+                Button {
+                    store.fetchUpcomingEvents()
+                    onFeedback()
+                } label: {
+                    Label("更新", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
             }
-
+        } content: {
             switch store.authState {
             case .notDetermined:
                 ModuleStateView(
@@ -58,7 +54,6 @@ public struct CalendarModuleView: View {
                         onFeedback()
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .denied, .restricted:
                 ModuleStateView(
                     state: .permissionDenied,
@@ -68,7 +63,6 @@ public struct CalendarModuleView: View {
                     accentColor: DesignTokens.errorRed,
                     settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .authorized:
                 if store.upcomingEvents.isEmpty {
                     ModuleStateView(
@@ -78,7 +72,6 @@ public struct CalendarModuleView: View {
                         systemImage: "calendar.badge.checkmark",
                         accentColor: DesignTokens.shelfMint
                     )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: DesignTokens.s4) {
@@ -92,9 +85,6 @@ public struct CalendarModuleView: View {
                 }
             }
         }
-        .padding(DesignTokens.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .clipped()
         .onAppear {
             store.refreshAuthorizationStatusOnly()
             if store.authState == .authorized {
@@ -143,7 +133,7 @@ public struct CalendarModuleView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
         )
     }
 }
