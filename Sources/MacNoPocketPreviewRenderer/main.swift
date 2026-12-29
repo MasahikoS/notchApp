@@ -53,7 +53,7 @@ private enum PreviewRenderer {
             mockupPNG.standardizedFileURL.path: NSImage(data: mockupThumbData) ?? NSImage()
         ]
 
-        print("=== MacNoPocketPreviewRenderer (Stage 6 Black Dynamic Island) ===")
+        print("=== MacNoPocketPreviewRenderer (Stage 7 Subtractive Craft Polish) ===")
         print("Output directory: \(outputDir.path)")
 
         let expandedCanvasSize = CGSize(width: 900, height: 470)
@@ -132,9 +132,10 @@ private enum PreviewRenderer {
             storageName: "storage-00",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "00 14インチ MacBook Pro 実画面比率（1512×982 pt）・ノッチ一体型ブラック Dynamic Island",
+            badge: "00 14インチ MacBook Pro 実画面比率（1512×982 pt）・引き算＆同心角丸ポリッシュ",
             shelfViewMode: .list
         )
 
@@ -153,9 +154,10 @@ private enum PreviewRenderer {
             storageName: "storage-01-list",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "01 一時置き場（一覧表示・共通 36pt ツールバー・左端 + ボタン位置完全固定）",
+            badge: "01 一時置き場（一覧・中央揃えタブ・枠線引き算・同心角丸 24/16/8/4pt）",
             shelfViewMode: .list
         )
 
@@ -174,10 +176,56 @@ private enum PreviewRenderer {
             storageName: "storage-01b-grid",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "01b 一時置き場（サムネイルグリッド表示・Quick Look / D&D / 永続化対応）",
+            badge: "01b 一時置き場（グリッド・枠線なしトーン面＆同心角丸）",
             shelfViewMode: .grid
+        )
+
+        // 01c: Shelf Empty state (calm secondary icon, cleaned title, borderless at rest)
+        try renderTabScene(
+            filename: "01c_expanded_shelf_empty.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .shelf,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-01c-empty",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "01c 一時置き場 空状態（静かなグレーアイコン・非ドラッグ時枠線なし）",
+            shelfViewMode: .list,
+            populateShelf: false
+        )
+
+        // 01d: 9-tab overflow proving tab strip stays strictly left of Pin + Settings
+        try renderTabScene(
+            filename: "01d_tabbar_many_tabs.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs + [.snippets, .ocr, .focus, .calendar],
+            selectedTab: .shelf,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-01d-many-tabs",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "01d 9タブ有効時（横スクロール領域が右端ピン／設定ボタンと非干渉）",
+            shelfViewMode: .list
         )
 
         // 02: Resting comparison (notched = completely invisible; non-notched = 56x4pt handle)
@@ -206,8 +254,10 @@ private enum PreviewRenderer {
             storage: floatingStorage,
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             snippetCount: 4,
             shelfViewMode: .grid,
+            populateShelf: true,
             populatePDF: true,
             populateImages: true
         )
@@ -247,9 +297,10 @@ private enum PreviewRenderer {
             storageName: "storage-04-contrast",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "04 Increase Contrast（純黒外枠＋強調リム＆高コントラストカード）",
+            badge: "04 Increase Contrast（純黒外枠＋強調リム＆高コントラスト境界線）",
             shelfViewMode: .list
         )
 
@@ -268,9 +319,10 @@ private enum PreviewRenderer {
             storageName: "storage-05-media",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "05 音楽（純黒外枠・非正方形 320×200 無欠損 .fit 表示・等幅タイムスタンプ）"
+            badge: "05 音楽（上下バランス調整・細身スライダー・枠線なし操作・MacBook Air スピーカー表示）"
         )
 
         // 06 / 06b: PDF Merger populated & empty
@@ -288,9 +340,10 @@ private enum PreviewRenderer {
             storageName: "storage-06-pdf",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "06 PDF 結合（36pt 固定ツールバー・+ ボタン座標は画像変換と 1px 完全一致）",
+            badge: "06 PDF 結合（doc.on.doc アイコン・36pt 固定ツールバー・枠線引き算）",
             populatePDF: true
         )
         try renderTabScene(
@@ -307,9 +360,10 @@ private enum PreviewRenderer {
             storageName: "storage-06b-pdf-empty",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "06b PDF 結合 空状態（ツールバー・空状態アンカーとも画像変換と完全一致）",
+            badge: "06b PDF 結合 空状態（見出し整理＆静かなグレーアイコン）",
             populatePDF: false
         )
 
@@ -328,9 +382,10 @@ private enum PreviewRenderer {
             storageName: "storage-07-img",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "07 画像変換（36pt 固定ツールバー・ピッカー／スライダー横でも + ボタン位置不変）",
+            badge: "07 画像変換（細身画質スライダー・フォーカス時のみ入力枠線）",
             populateImages: true
         )
         try renderTabScene(
@@ -347,9 +402,10 @@ private enum PreviewRenderer {
             storageName: "storage-07b-img-empty",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "07b 画像変換 空状態（ツールバー・空状態アンカーとも PDF 結合と完全一致）",
+            badge: "07b 画像変換 空状態（静かなグレーアイコン・PDF 結合とアンカー完全一致）",
             populateImages: false
         )
 
@@ -368,9 +424,10 @@ private enum PreviewRenderer {
             storageName: "storage-08-clip",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "08 クリップボード履歴（36pt 固定ツールバー・純黒一体シェル）"
+            badge: "08 履歴（実画像サムネイル・解像度・等幅時刻・枠線なしコピー）"
         )
 
         // 09 & 10: Snippets list (9 items) and editor
@@ -388,9 +445,10 @@ private enum PreviewRenderer {
             storageName: "storage-09-snippets",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "09 定型文一覧 9 件（Top Safe Inset 維持＆内部 ScrollView）",
+            badge: "09 定型文一覧 9 件（控えめカテゴリ・枠線なしコピー・内部 ScrollView）",
             snippetCount: 9
         )
         try renderTabScene(
@@ -407,21 +465,22 @@ private enum PreviewRenderer {
             storageName: "storage-10-snippets-editor",
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "10 定型文エディタ（36pt 固定ツールバー・ノッチ侵入ゼロ）",
+            badge: "10 定型文エディタ（36pt 固定ツールバー・フォーカス時のみ枠線）",
             snippetCount: 9,
             snippetsInitiallyEditing: true
         )
 
         // 11–17: Opt-in standalone tabs
         let optInTabs: [(filename: String, tab: PocketTab, badge: String, enableWeatherPreview: Bool)] = [
-            ("11_ocr.png", .ocr, "11 OCR（36pt 固定ツールバー・純黒一体シェル）", false),
-            ("12_focus.png", .focus, "12 集中ポモドーロ（純黒一体シェル・24:15）", false),
+            ("11_ocr.png", .ocr, "11 OCR（フォーカス時のみ枠線・純黒一体シェル）", false),
+            ("12_focus.png", .focus, "12 集中ポモドーロ（控えめフェーズ・枠線なし操作）", false),
             ("13_calendar.png", .calendar, "13 カレンダー（36pt 固定ツールバー・内部 ScrollView）", false),
-            ("14_dev_status.png", .devStatus, "14 開発連携 AI / IDE（36pt 固定ツールバー）", false),
-            ("15_system.png", .system, "15 システム・音声出力（36pt 固定ツールバー・84%）", false),
-            ("16_voice.png", .voice, "16 音声・翻訳（36pt 固定ツールバー）", false),
+            ("14_dev_status.png", .devStatus, "14 開発連携 AI / IDE（枠線なしトーン面カード）", false),
+            ("15_system.png", .system, "15 システム・音声出力（細身音量スライダー・84%）", false),
+            ("16_voice.png", .voice, "16 音声・翻訳（控えめ言語チップ・枠線なしコピー）", false),
             ("17_weather.png", .weather, "17 天気（初期 OFF・任意有効化例）", true)
         ]
         for (idx, item) in optInTabs.enumerated() {
@@ -439,6 +498,7 @@ private enum PreviewRenderer {
                 storageName: "storage-opt-\(idx)",
                 sampleFiles: sampleFiles,
                 thumbImages: thumbImages,
+                clipboardThumbData: screenshotThumbData,
                 albumArtPNG: wideAlbumArtPNG,
                 outputDir: outputDir,
                 badge: item.badge,
@@ -446,7 +506,7 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 21 preview PNGs rendered successfully.")
+        print("All 23 preview PNGs rendered successfully.")
     }
 
     private static func renderTabScene(
@@ -463,6 +523,7 @@ private enum PreviewRenderer {
         storageName: String,
         sampleFiles: (proposalPDF: URL, screenshotPNG: URL, memoTXT: URL, mockupPNG: URL),
         thumbImages: [String: NSImage],
+        clipboardThumbData: Data,
         albumArtPNG: Data,
         outputDir: URL,
         badge: String,
@@ -470,6 +531,7 @@ private enum PreviewRenderer {
         snippetsInitiallyEditing: Bool = false,
         enableWeatherPreview: Bool = false,
         shelfViewMode: ShelfViewMode = .list,
+        populateShelf: Bool = true,
         populatePDF: Bool = true,
         populateImages: Bool = true
     ) throws {
@@ -486,8 +548,10 @@ private enum PreviewRenderer {
             storage: storage,
             sampleFiles: sampleFiles,
             thumbImages: thumbImages,
+            clipboardThumbData: clipboardThumbData,
             snippetCount: snippetCount,
             shelfViewMode: shelfViewMode,
+            populateShelf: populateShelf,
             populatePDF: populatePDF,
             populateImages: populateImages
         )
@@ -697,8 +761,8 @@ private enum PreviewRenderer {
         let sampleDevices: [AudioOutputDeviceInfo] = [
             AudioOutputDeviceInfo(
                 id: 101,
-                name: "AirPods Pro",
-                transportType: kAudioDeviceTransportTypeBluetooth,
+                name: "MacBook Air スピーカー",
+                transportType: kAudioDeviceTransportTypeBuiltIn,
                 isDefault: true,
                 volume: 0.68,
                 isVolumeSettable: true,
@@ -706,8 +770,8 @@ private enum PreviewRenderer {
             ),
             AudioOutputDeviceInfo(
                 id: 102,
-                name: "MacBook Pro スピーカー",
-                transportType: kAudioDeviceTransportTypeBuiltIn,
+                name: "AirPods Pro",
+                transportType: kAudioDeviceTransportTypeBluetooth,
                 isDefault: false,
                 volume: 0.52,
                 isVolumeSettable: true,
@@ -815,8 +879,10 @@ private enum PreviewRenderer {
         storage: LocalStorageManager,
         sampleFiles: (proposalPDF: URL, screenshotPNG: URL, memoTXT: URL, mockupPNG: URL),
         thumbImages: [String: NSImage],
+        clipboardThumbData: Data,
         snippetCount: Int,
         shelfViewMode: ShelfViewMode,
+        populateShelf: Bool,
         populatePDF: Bool,
         populateImages: Bool
     ) -> ProductivityCoordinator {
@@ -827,18 +893,32 @@ private enum PreviewRenderer {
         )
 
         coordinator.shelf.viewMode = shelfViewMode
-        coordinator.shelf.addFiles([sampleFiles.memoTXT, sampleFiles.mockupPNG, sampleFiles.screenshotPNG, sampleFiles.proposalPDF])
-        for item in coordinator.shelf.items {
-            if let img = thumbImages[item.filePath] {
-                coordinator.shelf.setPreviewThumbnail(img, for: item)
+        if populateShelf {
+            coordinator.shelf.addFiles([sampleFiles.memoTXT, sampleFiles.mockupPNG, sampleFiles.screenshotPNG, sampleFiles.proposalPDF])
+            for item in coordinator.shelf.items {
+                if let img = thumbImages[item.filePath] {
+                    coordinator.shelf.setPreviewThumbnail(img, for: item)
+                }
             }
         }
 
         // Keep Clipboard recording OFF so headless CI never touches NSPasteboard.general.
         let now = Date()
-        coordinator.clipboard.insertManualEntry(
-            ClipboardEntry(kind: .image, imageFilename: "screenshot_UI.png", createdAt: now.addingTimeInterval(-360), isPinned: false)
+        try? storage.ensureDirectory(at: storage.clipboardImagesDirectory)
+        let clipImgURL = storage.clipboardImagesDirectory.appendingPathComponent("screenshot_UI.png")
+        try? clipboardThumbData.write(to: clipImgURL)
+        let clipImageEntry = ClipboardEntry(
+            kind: .image,
+            imageFilename: "screenshot_UI.png",
+            imagePixelWidth: 160,
+            imagePixelHeight: 112,
+            createdAt: now.addingTimeInterval(-360),
+            isPinned: false
         )
+        coordinator.clipboard.insertManualEntry(clipImageEntry)
+        if let clipNSImage = NSImage(data: clipboardThumbData) {
+            coordinator.clipboard.setPreviewImage(clipNSImage, dimensions: "160×112", for: clipImageEntry.id)
+        }
         coordinator.clipboard.insertManualEntry(
             ClipboardEntry(kind: .text, textContent: "swift build -c release && ./scripts/build_app.sh", createdAt: now.addingTimeInterval(-180), isPinned: false)
         )

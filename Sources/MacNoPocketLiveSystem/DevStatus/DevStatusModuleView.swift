@@ -144,12 +144,16 @@ public struct DevStatusModuleView: View {
         }
         .padding(DesignTokens.s8)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(event.state.accentColor.opacity(0.32), lineWidth: 0.7)
+            Group {
+                if increaseContrast {
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                        .strokeBorder(event.state.accentColor.opacity(0.45), lineWidth: 0.75)
+                }
+            }
         )
     }
 

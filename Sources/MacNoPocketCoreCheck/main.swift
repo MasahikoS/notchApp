@@ -28,7 +28,7 @@ private func runChecks() {
     print("=== MacNoPocketCoreCheck ===")
 
     // 1. Primary notched built-in display (global coordinates, origin x=0)
-    // safeAreaTop (32) < auxHeight (38) -> physicalNotchHeight strictly caps to 32 while topSafeInset clears 38pt menu bar!
+    // safeAreaTop (32) < auxHeight (38) -> physicalNotchHeight strictly caps to 32 and topSafeInset sits tightly below notchHeight (4pt clearance)!
     let primaryNotched = ScreenSnapshot(
         displayID: 1,
         frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
@@ -44,7 +44,11 @@ private func runChecks() {
     expect(primaryGeo.isNotched, "Primary display with auxiliaryTop areas detected as notched")
     expect(primaryGeo.notchWidth == 200, "Primary notch width == 200 (got \(primaryGeo.notchWidth))")
     expect(primaryGeo.notchHeight == 32, "Primary physical notch height caps to safeAreaTop == 32 (got \(primaryGeo.notchHeight))")
-    expect(primaryGeo.topSafeInset() >= 38 + DesignTokens.expandedTopNotchExtraClearance, "Top Safe Inset clears full 38pt menu bar + padding (got \(primaryGeo.topSafeInset()))")
+    expect(
+        primaryGeo.topSafeInset() == primaryGeo.notchHeight + DesignTokens.expandedTopNotchExtraClearance &&
+            primaryGeo.topSafeInset() > primaryGeo.notchHeight,
+        "Top Safe Inset sits strictly above tab bar and tightly below notchHeight (got \(primaryGeo.topSafeInset()))"
+    )
 
     let primaryCollapsed = primaryGeo.collapsedPanelFrame()
     expect(primaryCollapsed.maxY == 982, "Primary collapsed bar anchored flush at top bezel")
@@ -156,7 +160,12 @@ private func runChecks() {
     // 6. Concentric corner math & unified toolbar height
     expect(DesignTokens.concentricRadius(outer: 22, inset: 10) == 12, "Concentric radius 22 - 10 == 12")
     expect(DesignTokens.concentricRadius(outer: 16, inset: 10) == 10, "Concentric radius clamps to minimum 10")
+    expect(DesignTokens.innerCardRadius == 16, "Concentric innerCardRadius (24 - 8) == 16")
+    expect(DesignTokens.nestedControlRadius == 8, "Concentric nestedControlRadius (16 - 8) == 8")
+    expect(DesignTokens.nestedThumbnailRadius == 4, "Concentric nestedThumbnailRadius (8 - 4) == 4")
     expect(DesignTokens.moduleToolbarHeight == 36, "Unified module toolbar height == 36pt")
+    expect(PocketTab.pdfMerger.systemImage == "doc.on.doc", "PDF merger unselected icon uses doc.on.doc")
+    expect(PocketTab.pdfMerger.selectedSystemImage == "doc.on.doc.fill", "PDF merger selected icon uses doc.on.doc.fill")
 
     // 6b. Unified fixed panel frame with overshoot margins (+24 width, +12 bottom) & top-center anchor across ALL 13 tabs
     let expectedFixedFrame = primaryGeo.fixedPanelFrame()

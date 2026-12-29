@@ -112,8 +112,8 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
     }
 }
 
-/// Applies concentric rounded card styling on pure black outer shells:
-/// native `ConcentricRectangle` on macOS 26+ and exact `outer - inset` rounded rect on macOS 14–15.
+/// Applies concentric rounded card styling on pure black outer shells using exact `outer - inset`
+/// continuous curvature across macOS 14–26. Borderless at rest; subtle border only when Increase Contrast is enabled.
 public struct ConcentricCardModifier: ViewModifier {
     public let outerRadius: CGFloat
     public let inset: CGFloat
@@ -130,47 +130,23 @@ public struct ConcentricCardModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        let fallbackRadius = DesignTokens.concentricRadius(outer: outerRadius, inset: inset)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let cardShape = ConcentricRectangle(
-                corners: .concentric(minimum: .fixed(DesignTokens.innerCardMinimumRadius)),
-                isUniform: true
-            )
-            content
-                .background(
-                    cardShape
-                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
-                )
-                .overlay(
-                    cardShape
-                        .stroke(
-                            DesignTokens.innerCardStroke(increaseContrast: increaseContrast),
-                            lineWidth: (increaseContrast ? 1.0 : 0.65) * 2
-                        )
-                        .clipShape(cardShape)
-                )
-        } else {
-            fallbackStyled(content: content, radius: fallbackRadius)
-        }
-        #else
-        fallbackStyled(content: content, radius: fallbackRadius)
-        #endif
-    }
-
-    private func fallbackStyled(content: Content, radius: CGFloat) -> some View {
+        let radius = DesignTokens.concentricRadius(outer: outerRadius, inset: inset)
         let cardShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return content
+        content
             .background(
                 cardShape
                     .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
             )
             .overlay(
-                cardShape
-                    .strokeBorder(
-                        DesignTokens.innerCardStroke(increaseContrast: increaseContrast),
-                        lineWidth: increaseContrast ? 1.0 : 0.65
-                    )
+                Group {
+                    if increaseContrast {
+                        cardShape
+                            .strokeBorder(
+                                DesignTokens.innerCardStroke(increaseContrast: true),
+                                lineWidth: 0.9
+                            )
+                    }
+                }
             )
     }
 }

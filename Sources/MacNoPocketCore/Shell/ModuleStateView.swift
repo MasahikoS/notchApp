@@ -19,7 +19,10 @@ public struct ModuleStateView: View {
     public let accentColor: Color
     public let actionTitle: String?
     public let settingsURL: URL?
+    public let isDragHighlighted: Bool
     public let action: (() -> Void)?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         state: ModuleViewState,
@@ -29,6 +32,7 @@ public struct ModuleStateView: View {
         accentColor: Color,
         actionTitle: String? = nil,
         settingsURL: URL? = nil,
+        isDragHighlighted: Bool = false,
         action: (() -> Void)? = nil
     ) {
         self.state = state
@@ -38,6 +42,7 @@ public struct ModuleStateView: View {
         self.accentColor = accentColor
         self.actionTitle = actionTitle
         self.settingsURL = settingsURL
+        self.isDragHighlighted = isDragHighlighted
         self.action = action
     }
 
@@ -49,7 +54,7 @@ public struct ModuleStateView: View {
             VStack(spacing: DesignTokens.s4) {
                 Text(title)
                     .font(DesignTokens.titleFont)
-                    .foregroundStyle(DesignTokens.primaryText)
+                    .foregroundStyle(isDragHighlighted ? accentColor : DesignTokens.primaryText)
                     .lineLimit(1)
                 Text(message)
                     .font(DesignTokens.captionFont)
@@ -77,6 +82,7 @@ public struct ModuleStateView: View {
         .padding(.horizontal, DesignTokens.s16)
         .padding(.vertical, DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isDragHighlighted)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title)。\(message)")
     }
@@ -98,8 +104,9 @@ public struct ModuleStateView: View {
                 .foregroundStyle(DesignTokens.errorRed)
         case .empty:
             Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(accentColor)
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(isDragHighlighted ? accentColor : DesignTokens.secondaryText)
+                .scaleEffect(isDragHighlighted && !reduceMotion ? 1.06 : 1.0)
         }
     }
 }

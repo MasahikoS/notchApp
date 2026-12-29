@@ -77,11 +77,15 @@ public struct GlassControlGroup<Content: View>: View {
                     .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
             )
             .overlay(
-                Capsule()
-                    .strokeBorder(
-                        DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast),
-                        lineWidth: increaseContrast ? 1.0 : 0.65
-                    )
+                Group {
+                    if increaseContrast {
+                        Capsule()
+                            .strokeBorder(
+                                DesignTokens.controlSurfaceStroke(increaseContrast: true),
+                                lineWidth: 1.0
+                            )
+                    }
+                }
             )
     }
 }

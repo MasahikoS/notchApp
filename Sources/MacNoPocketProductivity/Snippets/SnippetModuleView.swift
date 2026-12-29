@@ -16,6 +16,7 @@ public struct SnippetModuleView: View {
     @State private var draftCategory: String = "一般"
     @State private var draftBody: String = ""
     @FocusState private var isInputFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: SnippetStore,
@@ -63,13 +64,11 @@ public struct SnippetModuleView: View {
                 }
                 .padding(.horizontal, DesignTokens.s8)
                 .frame(height: DesignTokens.toolbarButtonHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                .pocketInputSurface(
+                    isFocused: isInputFocused,
+                    accent: DesignTokens.toolsCyan,
+                    increaseContrast: increaseContrast,
+                    reduceMotion: reduceMotion
                 )
 
                 Button {
@@ -77,7 +76,7 @@ public struct SnippetModuleView: View {
                 } label: {
                     Label("追加", systemImage: "plus")
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
             }
         } content: {
             if isEditing {
@@ -116,7 +115,7 @@ public struct SnippetModuleView: View {
                     state: .empty,
                     title: "定型文がありません",
                     message: "よく使う文章やテンプレートをローカル保存できます。{{date}} / {{time}} の展開に対応。",
-                    systemImage: "text.badge.plus",
+                    systemImage: "doc.text",
                     accentColor: DesignTokens.toolsCyan,
                     actionTitle: "最初の定型文を作成"
                 ) {
@@ -155,7 +154,7 @@ public struct SnippetModuleView: View {
                     .padding(.horizontal, DesignTokens.s8)
                     .frame(height: 24)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                             .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
                     )
                     .focused($isInputFocused)
@@ -167,7 +166,7 @@ public struct SnippetModuleView: View {
                     .padding(.horizontal, DesignTokens.s8)
                     .frame(width: 118, height: 24)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                             .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
                     )
                     .focused($isInputFocused)
@@ -179,7 +178,7 @@ public struct SnippetModuleView: View {
                     .padding(.horizontal, DesignTokens.s8)
                     .frame(width: 88, height: 24)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                             .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
                     )
                     .focused($isInputFocused)
@@ -191,13 +190,11 @@ public struct SnippetModuleView: View {
                 .scrollContentBackground(.hidden)
                 .padding(DesignTokens.s4)
                 .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                .pocketInputSurface(
+                    isFocused: isInputFocused,
+                    accent: DesignTokens.toolsCyan,
+                    increaseContrast: increaseContrast,
+                    reduceMotion: reduceMotion
                 )
                 .focused($isInputFocused)
 
@@ -213,7 +210,7 @@ public struct SnippetModuleView: View {
                 Button("保存") {
                     saveDraft()
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
                 .disabled(draftTitle.trimmingCharacters(in: .whitespaces).isEmpty || draftBody.isEmpty)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -227,14 +224,15 @@ public struct SnippetModuleView: View {
             selectedCategory = category
         } label: {
             Text(title)
-                .font(DesignTokens.microFont)
+                .font(.system(size: 10, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .frame(height: 22)
                 .background(
                     Capsule()
-                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.08))
+                        .fill(selected ? DesignTokens.toolsCyan.opacity(increaseContrast ? 0.28 : 0.20) : .clear)
                 )
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -253,7 +251,7 @@ public struct SnippetModuleView: View {
                             .foregroundStyle(DesignTokens.toolsCyan)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Capsule().fill(DesignTokens.toolsCyan.opacity(0.18)))
+                            .background(Capsule().fill(DesignTokens.toolsCyan.opacity(0.16)))
                     }
                 }
                 Text(item.body.replacingOccurrences(of: "\n", with: " "))
@@ -268,8 +266,7 @@ public struct SnippetModuleView: View {
                 store.copyExpanded(item)
                 onFeedback()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
+            .buttonStyle(PocketQuietRowButtonStyle(increaseContrast: increaseContrast))
 
             Button {
                 store.moveUp(id: item.id)
@@ -310,8 +307,8 @@ public struct SnippetModuleView: View {
         .padding(.horizontal, DesignTokens.s8)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
     }
 

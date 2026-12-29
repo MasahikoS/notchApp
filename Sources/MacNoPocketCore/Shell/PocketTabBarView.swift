@@ -1,7 +1,16 @@
 import SwiftUI
 
+private struct TabStripWidthPreferenceKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 /// Integrated Dynamic Island tab header rendered strictly below the common Top Safe Inset.
-/// Uses a single `matchedGeometryEffect` indicator pill that slides smoothly across visible tabs.
+/// Centers the tab group horizontally while keeping Pin + Settings anchored to the trailing edge,
+/// gracefully falling back to horizontal scrolling when many tabs are enabled.
 public struct PocketTabBarView: View {
     public let visibleTabs: [PocketTab]
     public let selectedTab: PocketTab
@@ -14,6 +23,10 @@ public struct PocketTabBarView: View {
 
     @Namespace private var tabIndicatorNamespace
     @State private var hoveredTab: PocketTab?
+    @State private var hoveredAction: String?
+    @State private var measuredTabsWidth: CGFloat = 0
+
+    private let trailingClusterWidth: CGFloat = 52
 
     public init(
         visibleTabs: [PocketTab],
@@ -36,40 +49,82 @@ public struct PocketTabBarView: View {
     }
 
     public var body: some View {
-        HStack(spacing: DesignTokens.s8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: DesignTokens.s4) {
-                    ForEach(Array(visibleTabs.enumerated()), id: \.element.id) { index, tab in
-                        tabButton(for: tab, shortcutIndex: index + 1)
+        let symmetricPad = trailingClusterWidth + DesignTokens.s8
+
+        GeometryReader { proxy in
+            let scrollWidth = max(0, proxy.size.width - trailingClusterWidth - DesignTokens.s8)
+            let maxSymmetricWidth = max(0, scrollWidth - symmetricPad)
+            let isSymmetric = measuredTabsWidth > 0
+                ? (measuredTabsWidth <= maxSymmetricWidth)
+                : (visibleTabs.count <= 6)
+            let fitsWithoutScroll = measuredTabsWidth > 0
+                ? (measuredTabsWidth <= scrollWidth)
+                : (visibleTabs.count <= 7)
+
+            HStack(spacing: DesignTokens.s8) {
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: DesignTokens.s4) {
+                            ForEach(Array(visibleTabs.enumerated()), id: \.element.id) { index, tab in
+                                tabButton(for: tab, shortcutIndex: index + 1)
+                                    .id(tab)
+                            }
+                        }
+                        .background(
+                            GeometryReader { innerProxy in
+                                Color.clear.preference(
+                                    key: TabStripWidthPreferenceKey.self,
+                                    value: innerProxy.size.width
+                                )
+                            }
+                        )
+                        .padding(.leading, isSymmetric ? symmetricPad : 0)
+                        .frame(
+                            minWidth: scrollWidth,
+                            minHeight: DesignTokens.tabBarHeight,
+                            alignment: fitsWithoutScroll ? .center : .leading
+                        )
+                        .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
+                    }
+                    .frame(width: scrollWidth, height: DesignTokens.tabBarHeight)
+                    .onChange(of: selectedTab) { _, newTab in
+                        withAnimation(MotionTokens.tabSwitch(reduceMotion: reduceMotion)) {
+                            scrollProxy.scrollTo(newTab, anchor: .center)
+                        }
                     }
                 }
-                .padding(.vertical, 2)
-                .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: DesignTokens.s4) {
-                iconActionButton(
-                    systemImage: isPinned ? "pin.fill" : "pin",
-                    tint: isPinned ? DesignTokens.focusAmber : DesignTokens.secondaryText,
-                    isActive: isPinned,
-                    helpText: isPinned ? "ピン留めを解除" : "展開状態をピン留め",
-                    accessibilityLabel: isPinned ? "ピン留め解除" : "ピン留め",
-                    accessibilityHint: "有効中はカーソルが離れても自動的に閉じません",
-                    action: onTogglePin
-                )
+                HStack(spacing: DesignTokens.s4) {
+                    iconActionButton(
+                        id: "pin",
+                        systemImage: isPinned ? "pin.fill" : "pin",
+                        tint: isPinned ? DesignTokens.focusAmber : DesignTokens.secondaryText,
+                        isActive: isPinned,
+                        helpText: isPinned ? "ピン留めを解除" : "展開状態をピン留め",
+                        accessibilityLabel: isPinned ? "ピン留め解除" : "ピン留め",
+                        accessibilityHint: "有効中はカーソルが離れても自動的に閉じません",
+                        action: onTogglePin
+                    )
 
-                iconActionButton(
-                    systemImage: "gearshape",
-                    tint: DesignTokens.secondaryText,
-                    isActive: false,
-                    helpText: "設定を開く（⌘,）",
-                    accessibilityLabel: "設定",
-                    accessibilityHint: "表示タブや外観を変更する設定ウインドウを開きます",
-                    action: onOpenSettings
-                )
+                    iconActionButton(
+                        id: "settings",
+                        systemImage: "gearshape",
+                        tint: DesignTokens.secondaryText,
+                        isActive: false,
+                        helpText: "設定を開く（⌘,）",
+                        accessibilityLabel: "設定",
+                        accessibilityHint: "表示タブや外観を変更する設定ウインドウを開きます",
+                        action: onOpenSettings
+                    )
+                }
+                .frame(width: trailingClusterWidth, height: DesignTokens.tabBarHeight, alignment: .trailing)
             }
-            .fixedSize()
+            .frame(width: proxy.size.width, height: DesignTokens.tabBarHeight, alignment: .center)
+            .onPreferenceChange(TabStripWidthPreferenceKey.self) { width in
+                if abs(width - measuredTabsWidth) > 0.5 {
+                    measuredTabsWidth = width
+                }
+            }
         }
         .frame(height: DesignTokens.tabBarHeight)
     }
@@ -82,28 +137,29 @@ public struct PocketTabBarView: View {
             onSelectTab(tab)
         } label: {
             HStack(spacing: DesignTokens.s4) {
-                Image(systemName: tab.systemImage)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? tab.accentColor : DesignTokens.secondaryText)
 
                 Text(tab.shortTitle)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                     .lineLimit(1)
             }
             .padding(.horizontal, DesignTokens.s8)
-            .padding(.vertical, 5)
+            .padding(.vertical, DesignTokens.s4)
             .background {
                 ZStack {
                     if isSelected {
                         Capsule()
-                            .fill(tab.accentColor.opacity(increaseContrast ? 0.30 : 0.22))
+                            .fill(tab.accentColor.opacity(increaseContrast ? 0.28 : 0.18))
                             .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        tab.accentColor.opacity(increaseContrast ? 0.65 : 0.42),
-                                        lineWidth: 0.7
-                                    )
+                                Group {
+                                    if increaseContrast {
+                                        Capsule()
+                                            .strokeBorder(tab.accentColor.opacity(0.62), lineWidth: 0.75)
+                                    }
+                                }
                             )
                             .matchedGeometryEffect(
                                 id: "activeTabIndicator",
@@ -113,7 +169,7 @@ public struct PocketTabBarView: View {
                             )
                     } else if isHovered {
                         Capsule()
-                            .fill(Color.white.opacity(increaseContrast ? 0.16 : 0.08))
+                            .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
                     }
                 }
             }
@@ -132,6 +188,7 @@ public struct PocketTabBarView: View {
     }
 
     private func iconActionButton(
+        id: String,
         systemImage: String,
         tint: Color,
         isActive: Bool,
@@ -140,18 +197,27 @@ public struct PocketTabBarView: View {
         accessibilityHint: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let isHovered = hoveredAction == id
+        let backgroundFill: Color = {
+            if isActive {
+                return tint.opacity(isHovered ? 0.28 : 0.20)
+            }
+            return isHovered ? Color.white.opacity(increaseContrast ? 0.16 : 0.09) : .clear
+        }()
+
+        return Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
-                .foregroundStyle(tint)
+                .font(.system(size: 11.5, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(isHovered && !isActive ? DesignTokens.primaryText : tint)
                 .frame(width: 24, height: 24)
-                .background(
-                    Circle()
-                        .fill(isActive ? tint.opacity(0.24) : Color.white.opacity(0.08))
-                )
+                .background(Circle().fill(backgroundFill))
+                .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredAction = hovering ? id : (hoveredAction == id ? nil : hoveredAction)
+        }
         .help(helpText)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(accessibilityHint)

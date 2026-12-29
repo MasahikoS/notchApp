@@ -10,6 +10,7 @@ public struct OCRModuleView: View {
     public let onFeedback: () -> Void
 
     @FocusState private var isEditorFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: OCRStore,
@@ -44,7 +45,7 @@ public struct OCRModuleView: View {
             Button {
                 Task { await store.recognizeFromClipboard() }
             } label: {
-                Label("クリップボード", systemImage: "doc.on.clipboard")
+                Label("クリップボード", systemImage: "clipboard")
             }
             .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
@@ -116,10 +117,11 @@ public struct OCRModuleView: View {
             if store.extractedText.isEmpty {
                 ModuleStateView(
                     state: .empty,
-                    title: "OCR（端末内文字認識）",
+                    title: "OCR",
                     message: "画像をドロップ／選択するか、画面領域をキャプチャして日本語・英語を抽出します。",
                     systemImage: "text.viewfinder",
-                    accentColor: DesignTokens.toolsCyan
+                    accentColor: DesignTokens.toolsCyan,
+                    isDragHighlighted: shellState.isDraggingOverPanel
                 )
             } else {
                 VStack(alignment: .leading, spacing: DesignTokens.s8) {
@@ -127,13 +129,11 @@ public struct OCRModuleView: View {
                         .font(DesignTokens.bodyFont)
                         .scrollContentBackground(.hidden)
                         .padding(6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                        .pocketInputSurface(
+                            isFocused: isEditorFocused,
+                            accent: DesignTokens.toolsCyan,
+                            increaseContrast: increaseContrast,
+                            reduceMotion: reduceMotion
                         )
                         .focused($isEditorFocused)
 
@@ -153,7 +153,7 @@ public struct OCRModuleView: View {
                             store.copyExtractedText()
                             onFeedback()
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
                     }
                 }
             }

@@ -10,6 +10,7 @@ public struct WeatherModuleView: View {
     public let onFeedback: () -> Void
 
     @FocusState private var isCityFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: WeatherStore,
@@ -29,7 +30,7 @@ public struct WeatherModuleView: View {
                 Circle()
                     .fill(DesignTokens.tertiaryText)
                     .frame(width: 6, height: 6)
-                Text("天気（初期 OFF・通信ゼロ）")
+                Text("天気（初期 OFF）")
                     .font(DesignTokens.captionFont)
                     .foregroundStyle(DesignTokens.secondaryText)
                 Spacer(minLength: 0)
@@ -37,7 +38,7 @@ public struct WeatherModuleView: View {
                     store.settings.isEnabled = true
                     onFeedback()
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
             } else {
                 TextField("地域名（例: 東京 / Osaka）", text: $store.settings.locationQuery)
                     .textFieldStyle(.plain)
@@ -45,13 +46,11 @@ public struct WeatherModuleView: View {
                     .foregroundStyle(DesignTokens.primaryText)
                     .padding(.horizontal, DesignTokens.s8)
                     .frame(height: DesignTokens.toolbarButtonHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                    .pocketInputSurface(
+                        isFocused: isCityFocused,
+                        accent: DesignTokens.toolsCyan,
+                        increaseContrast: increaseContrast,
+                        reduceMotion: reduceMotion
                     )
                     .focused($isCityFocused)
 
@@ -61,7 +60,7 @@ public struct WeatherModuleView: View {
                         onFeedback()
                     }
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
                 .disabled(store.settings.trimmedLocationQuery.isEmpty || store.isLoading)
 
                 Button("OFF") {
@@ -74,7 +73,7 @@ public struct WeatherModuleView: View {
             if !store.settings.isEnabled {
                 ModuleStateView(
                     state: .empty,
-                    title: "天気（初期 OFF・外部通信ゼロ）",
+                    title: "天気",
                     message: "有効にして都市名を指定した場合のみ Open-Meteo HTTPS API から取得します。",
                     systemImage: "cloud.sun",
                     accentColor: DesignTokens.toolsCyan,
@@ -130,8 +129,8 @@ public struct WeatherModuleView: View {
                 .padding(DesignTokens.s12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                        .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
                 )
             } else if let error = store.errorMessage {
                 ModuleStateView(

@@ -9,6 +9,7 @@ public struct ImageConverterModuleView: View {
     public let onFeedback: () -> Void
 
     @FocusState private var isDimensionFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: ImageConverterStore,
@@ -53,9 +54,19 @@ public struct ImageConverterModuleView: View {
                         .font(DesignTokens.microFont.monospacedDigit())
                         .foregroundStyle(DesignTokens.secondaryText)
                         .frame(width: 30, alignment: .trailing)
-                    Slider(value: $store.quality, in: 0.1...1.0, step: 0.05)
-                        .controlSize(.mini)
-                        .frame(width: 66)
+                    PocketSlimSlider(
+                        value: store.quality,
+                        range: 0.1...1.0,
+                        step: 0.05,
+                        fill: AnyShapeStyle(DesignTokens.toolsCyan.opacity(0.90)),
+                        increaseContrast: increaseContrast,
+                        reduceMotion: reduceMotion,
+                        accessibilityLabel: "画質",
+                        onChanged: { newQuality in
+                            store.quality = newQuality
+                        }
+                    )
+                    .frame(width: 66)
                 }
             }
 
@@ -78,13 +89,11 @@ public struct ImageConverterModuleView: View {
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                .pocketInputSurface(
+                    isFocused: isDimensionFocused,
+                    accent: DesignTokens.toolsCyan,
+                    increaseContrast: increaseContrast,
+                    reduceMotion: reduceMotion
                 )
             }
 
@@ -113,10 +122,22 @@ public struct ImageConverterModuleView: View {
             } else if store.selectedFiles.isEmpty {
                 ModuleStateView(
                     state: .empty,
-                    title: "画像形式変換",
+                    title: "画像変換",
                     message: "画像をドロップ／追加し、PNG / JPEG / HEIC / TIFF へ別名保存できます（WebP は環境依存）。",
-                    systemImage: "photo.on.rectangle.angled",
-                    accentColor: DesignTokens.toolsCyan
+                    systemImage: "photo",
+                    accentColor: DesignTokens.toolsCyan,
+                    isDragHighlighted: shellState.isDraggingOverPanel
+                )
+                .overlay(
+                    Group {
+                        if shellState.isDraggingOverPanel {
+                            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                                .strokeBorder(
+                                    DesignTokens.toolsCyan.opacity(0.80),
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                                )
+                        }
+                    }
                 )
             } else {
                 VStack(spacing: DesignTokens.s8) {
@@ -143,10 +164,10 @@ public struct ImageConverterModuleView: View {
                                     .buttonStyle(.plain)
                                 }
                                 .padding(.horizontal, DesignTokens.s8)
-                                .padding(.vertical, 4)
+                                .padding(.vertical, 5)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                                        .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
                                 )
                             }
                         }
@@ -188,7 +209,7 @@ public struct ImageConverterModuleView: View {
                                 onFeedback()
                             }
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
                         .disabled(!store.format.isSupportedBySystemImageIO)
                     }
                 }

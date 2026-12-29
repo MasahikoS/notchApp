@@ -37,13 +37,18 @@ public enum DesignTokens {
     public static let expandedPanelSize = unifiedExpandedBodySize
 
     /// Height of the integrated tab bar strip rendered strictly below the Top Safe Inset.
-    public static let tabBarHeight: CGFloat = 32
+    public static let tabBarHeight: CGFloat = 28
 
-    /// Extra vertical breathing room below the physical hardware notch / menu bar.
-    public static let expandedTopNotchExtraClearance: CGFloat = 4
+    /// Extra vertical breathing room below the physical hardware notch.
+    /// Combined with 2pt internal tab-bar padding, yields a crisp 6pt black band (within 4–8pt).
+    public static let expandedTopNotchExtraClearance: CGFloat = s4
+
+    /// Gap between the tab bar strip and the inner content card.
+    /// Combined with 2pt bottom tab-bar padding, yields a symmetrical 6pt gap.
+    public static let tabBarToCardSpacing: CGFloat = s4
 
     /// Bottom padding inside the expanded card below tab content.
-    public static let expandedBottomPadding: CGFloat = 12
+    public static let expandedBottomPadding: CGFloat = s8
 
     /// Height of the integrated top header strip on non-notched floating-pill displays.
     public static let floatingExpandedHeaderHeight: CGFloat = tabBarHeight
@@ -60,14 +65,19 @@ public enum DesignTokens {
     public static let collapsedNotchWingWidth: CGFloat = 0
     public static let collapsedNotchMinHeight: CGFloat = 24
 
-    public static let innerCardPadding: CGFloat = 10
+    public static let innerCardPadding: CGFloat = s8
     public static let innerCardMinimumRadius: CGFloat = 10
     public static let tabBarCornerPadding: CGFloat = 4
 
+    /// Concentric 4pt-scale corner radii: outer (24) - 8 = 16, inner card (16) - 8 = 8, thumbnail (8) - 4 = 4.
+    public static let innerCardRadius: CGFloat = concentricRadius(outer: expandedOuterRadius, inset: innerCardPadding)
+    public static let nestedControlRadius: CGFloat = concentricRadius(outer: innerCardRadius, inset: s8, minimum: 4)
+    public static let nestedThumbnailRadius: CGFloat = concentricRadius(outer: nestedControlRadius, inset: s4, minimum: 4)
+
     // MARK: - Unified Module Page Template Constants (4pt Scale)
-    public static let moduleHorizontalPadding: CGFloat = s12
+    public static let moduleHorizontalPadding: CGFloat = s8
     public static let moduleTopPadding: CGFloat = s8
-    public static let moduleBottomPadding: CGFloat = s12
+    public static let moduleBottomPadding: CGFloat = s8
     public static let moduleToolbarHeight: CGFloat = 36
     public static let moduleToolbarContentSpacing: CGFloat = s8
     public static let toolbarButtonHeight: CGFloat = 26
@@ -127,22 +137,30 @@ public enum DesignTokens {
         .black
     }
 
-    /// Subtle dark-neutral inner info card fill on pure black (~#111114 / #1C1C1F).
+    /// Subtle dark-neutral inner info card fill on pure black.
     public static func innerCardFill(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.11 : 0.065)
+        Color.white.opacity(increaseContrast ? 0.11 : 0.06)
     }
 
     public static func innerCardStroke(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.30 : 0.11)
+        Color.white.opacity(increaseContrast ? 0.30 : 0.0)
+    }
+
+    /// Borderless tonal surface for list rows and grid tiles inside the inner card.
+    public static func rowSurfaceFill(increaseContrast: Bool, isHovered: Bool = false) -> Color {
+        if increaseContrast {
+            return Color.white.opacity(isHovered ? 0.14 : 0.10)
+        }
+        return Color.white.opacity(isHovered ? 0.095 : 0.055)
     }
 
     /// Subtle dark-neutral surface for toolbar controls, inputs, and secondary buttons on pure black.
     public static func controlSurfaceFill(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.16 : 0.09)
+        Color.white.opacity(increaseContrast ? 0.15 : 0.085)
     }
 
     public static func controlSurfaceStroke(increaseContrast: Bool) -> Color {
-        Color.white.opacity(increaseContrast ? 0.32 : 0.15)
+        Color.white.opacity(increaseContrast ? 0.30 : 0.0)
     }
 
     /// Subtle rim highlight around the outer black silhouette.
@@ -179,8 +197,8 @@ public enum DesignTokens {
 
     // MARK: - Foreground Text Hierarchy
     public static let primaryText = Color.white.opacity(0.95)
-    public static let secondaryText = Color.white.opacity(0.76)
-    public static let tertiaryText = Color.white.opacity(0.56)
+    public static let secondaryText = Color.white.opacity(0.66)
+    public static let tertiaryText = Color.white.opacity(0.48)
 
     // MARK: - Typography (default 13pt, min 10pt, no UltraLight/Thin/Light)
     public static let bodyFont = Font.system(size: 13, weight: .regular)
@@ -206,7 +224,7 @@ public enum DesignTokens {
     }
 }
 
-/// Fixed-height (`26pt`) dark-neutral toolbar button style shared across all tabs so left-aligned
+/// Fixed-height (`26pt`) borderless dark-neutral toolbar button style shared across all tabs so left-aligned
 /// action buttons (`+ ファイルを追加`, `+ PDF・画像を追加`, `+ 画像を追加`, etc.) align to the exact pixel.
 public struct PocketToolbarButtonStyle: ButtonStyle {
     public let accent: Color?
@@ -229,31 +247,25 @@ public struct PocketToolbarButtonStyle: ButtonStyle {
 private struct PocketToolbarButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered: Bool = false
     let configuration: ButtonStyle.Configuration
     let accent: Color?
     let increaseContrast: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
         let fillColor: Color = {
             if !isEnabled {
-                return Color.white.opacity(0.04)
+                return Color.white.opacity(0.035)
             }
             if let accent {
-                return accent.opacity(configuration.isPressed ? 0.34 : 0.22)
+                let alpha = configuration.isPressed ? 0.32 : (isHovered ? 0.24 : 0.18)
+                return accent.opacity(alpha)
             }
-            return configuration.isPressed
-                ? Color.white.opacity(increaseContrast ? 0.24 : 0.16)
-                : DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast)
-        }()
-        let strokeColor: Color = {
-            if !isEnabled {
-                return Color.white.opacity(0.08)
+            if increaseContrast {
+                return Color.white.opacity(configuration.isPressed ? 0.24 : (isHovered ? 0.19 : 0.15))
             }
-            if let accent {
-                return accent.opacity(0.55)
-            }
-            return DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast)
+            return Color.white.opacity(configuration.isPressed ? 0.17 : (isHovered ? 0.13 : 0.085))
         }()
 
         configuration.label
@@ -262,59 +274,201 @@ private struct PocketToolbarButtonBody: View {
             .padding(.horizontal, DesignTokens.s8)
             .frame(height: DesignTokens.toolbarButtonHeight)
             .background(shape.fill(fillColor))
-            .overlay(shape.strokeBorder(strokeColor, lineWidth: 0.7))
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .overlay(
+                Group {
+                    if increaseContrast {
+                        shape.strokeBorder(
+                            isEnabled ? (accent?.opacity(0.55) ?? Color.white.opacity(0.28)) : Color.white.opacity(0.10),
+                            lineWidth: 0.75
+                        )
+                    }
+                }
+            )
+            .opacity(configuration.isPressed ? 0.90 : 1.0)
             .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
             .contentShape(shape)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }
 
-/// High-legibility tinted primary action button that stays crisp on pitch-black surfaces.
+/// High-legibility tinted borderless primary action button tuned for pitch-black surfaces.
 public struct PocketAccentButtonStyle: ButtonStyle {
     public let accent: Color
     public let compact: Bool
+    public let increaseContrast: Bool
 
-    public init(accent: Color = DesignTokens.toolsCyan, compact: Bool = false) {
+    public init(accent: Color = DesignTokens.toolsCyan, compact: Bool = false, increaseContrast: Bool = false) {
         self.accent = accent
         self.compact = compact
+        self.increaseContrast = increaseContrast
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        PocketAccentButtonBody(configuration: configuration, accent: accent, compact: compact)
+        PocketAccentButtonBody(
+            configuration: configuration,
+            accent: accent,
+            compact: compact,
+            increaseContrast: increaseContrast
+        )
     }
 }
 
 private struct PocketAccentButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered: Bool = false
     let configuration: ButtonStyle.Configuration
     let accent: Color
     let compact: Bool
+    let increaseContrast: Bool
 
     var body: some View {
         let targetHeight: CGFloat = compact ? 24 : DesignTokens.toolbarButtonHeight
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+        let fillAlpha = configuration.isPressed ? 0.38 : (isHovered ? 0.30 : 0.24)
         configuration.label
             .font(compact ? DesignTokens.microFont : DesignTokens.captionFont)
             .foregroundStyle(isEnabled ? DesignTokens.primaryText : DesignTokens.tertiaryText)
             .padding(.horizontal, compact ? DesignTokens.s8 : DesignTokens.s12)
             .frame(height: targetHeight)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(
-                        isEnabled
-                            ? accent.opacity(configuration.isPressed ? 0.44 : 0.30)
-                            : Color.white.opacity(0.06)
-                    )
+                shape.fill(isEnabled ? accent.opacity(fillAlpha) : Color.white.opacity(0.05))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(
-                        isEnabled ? accent.opacity(0.62) : Color.white.opacity(0.12),
-                        lineWidth: 0.75
-                    )
+                Group {
+                    if increaseContrast {
+                        shape.strokeBorder(
+                            isEnabled ? accent.opacity(0.60) : Color.white.opacity(0.12),
+                            lineWidth: 0.75
+                        )
+                    }
+                }
             )
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .opacity(configuration.isPressed ? 0.90 : 1.0)
             .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
+            .contentShape(shape)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+/// Lightweight borderless row action button (`コピー`, `原文コピー`, `訳文コピー`).
+/// Quiet at rest; gently emphasizes background and foreground contrast on hover or press.
+public struct PocketQuietRowButtonStyle: ButtonStyle {
+    public let increaseContrast: Bool
+
+    public init(increaseContrast: Bool = false) {
+        self.increaseContrast = increaseContrast
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PocketQuietRowButtonBody(configuration: configuration, increaseContrast: increaseContrast)
+    }
+}
+
+private struct PocketQuietRowButtonBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered: Bool = false
+    let configuration: ButtonStyle.Configuration
+    let increaseContrast: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let fill: Color = {
+            if !isEnabled { return .clear }
+            if configuration.isPressed { return Color.white.opacity(0.18) }
+            if isHovered { return Color.white.opacity(increaseContrast ? 0.18 : 0.12) }
+            return increaseContrast ? Color.white.opacity(0.06) : .clear
+        }()
+        let textStyle: Color = {
+            if !isEnabled { return DesignTokens.tertiaryText }
+            return (isHovered || configuration.isPressed) ? DesignTokens.primaryText : DesignTokens.secondaryText
+        }()
+
+        configuration.label
+            .font(DesignTokens.microFont)
+            .foregroundStyle(textStyle)
+            .padding(.horizontal, DesignTokens.s8)
+            .frame(height: 22)
+            .background(shape.fill(fill))
+            .overlay(
+                Group {
+                    if increaseContrast && isEnabled {
+                        shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 0.65)
+                    }
+                }
+            )
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .contentShape(shape)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+}
+
+/// Tonal input field container that remains borderless at rest and shows a crisp accent stroke
+/// only when actively focused or when Increase Contrast accessibility mode is enabled.
+public struct PocketInputSurfaceModifier: ViewModifier {
+    public let isFocused: Bool
+    public let accent: Color
+    public let increaseContrast: Bool
+    public let reduceMotion: Bool
+    public let cornerRadius: CGFloat
+
+    public init(
+        isFocused: Bool,
+        accent: Color = DesignTokens.toolsCyan,
+        increaseContrast: Bool = false,
+        reduceMotion: Bool = false,
+        cornerRadius: CGFloat = DesignTokens.nestedControlRadius
+    ) {
+        self.isFocused = isFocused
+        self.accent = accent
+        self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
+        self.cornerRadius = cornerRadius
+    }
+
+    public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background(shape.fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast)))
+            .overlay(
+                Group {
+                    if isFocused {
+                        shape.strokeBorder(accent.opacity(0.55), lineWidth: 1.0)
+                    } else if increaseContrast {
+                        shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                    }
+                }
+            )
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isFocused)
+    }
+}
+
+public extension View {
+    func pocketInputSurface(
+        isFocused: Bool,
+        accent: Color = DesignTokens.toolsCyan,
+        increaseContrast: Bool = false,
+        reduceMotion: Bool = false,
+        cornerRadius: CGFloat = DesignTokens.nestedControlRadius
+    ) -> some View {
+        modifier(
+            PocketInputSurfaceModifier(
+                isFocused: isFocused,
+                accent: accent,
+                increaseContrast: increaseContrast,
+                reduceMotion: reduceMotion,
+                cornerRadius: cornerRadius
+            )
+        )
     }
 }

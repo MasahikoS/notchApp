@@ -45,6 +45,8 @@ public struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
     public let kind: ClipboardItemKind
     public let textContent: String?
     public let imageFilename: String?
+    public let imagePixelWidth: Int?
+    public let imagePixelHeight: Int?
     public let filePaths: [String]
     public let sourceAppBundleID: String?
     public let createdAt: Date
@@ -55,6 +57,8 @@ public struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
         kind: ClipboardItemKind,
         textContent: String? = nil,
         imageFilename: String? = nil,
+        imagePixelWidth: Int? = nil,
+        imagePixelHeight: Int? = nil,
         filePaths: [String] = [],
         sourceAppBundleID: String? = nil,
         createdAt: Date = Date(),
@@ -64,10 +68,26 @@ public struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
         self.kind = kind
         self.textContent = textContent
         self.imageFilename = imageFilename
+        self.imagePixelWidth = imagePixelWidth
+        self.imagePixelHeight = imagePixelHeight
         self.filePaths = filePaths
         self.sourceAppBundleID = sourceAppBundleID
         self.createdAt = createdAt
         self.isPinned = isPinned
+    }
+
+    public var formattedImageDimensions: String? {
+        guard let w = imagePixelWidth, let h = imagePixelHeight, w > 0, h > 0 else {
+            return nil
+        }
+        return "\(w)×\(h)"
+    }
+
+    public var formattedCaptureTime: String {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: createdAt)
+        let hour = components.hour ?? 0
+        let minute = components.minute ?? 0
+        return String(format: "%02d:%02d", hour, minute)
     }
 
     public var summaryText: String {
@@ -77,7 +97,7 @@ public struct ClipboardEntry: Identifiable, Codable, Equatable, Sendable {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "\n", with: " ")
         case .image:
-            return "画像（ローカル保存）"
+            return "画像"
         case .file:
             if filePaths.count == 1, let first = filePaths.first {
                 return URL(fileURLWithPath: first).lastPathComponent

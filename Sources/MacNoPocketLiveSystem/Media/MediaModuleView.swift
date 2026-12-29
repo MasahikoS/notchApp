@@ -12,7 +12,7 @@ public struct MediaModuleView: View {
     public let onFeedback: () -> Void
 
     @State private var scrubFraction: Double?
-    @State private var isHoveringScrubber: Bool = false
+    @State private var hoveredTransport: String?
 
     public init(
         store: MediaStore,
@@ -32,16 +32,16 @@ public struct MediaModuleView: View {
         let palette = store.palette
 
         ZStack {
-            // Layered ambient album glow (keeps foreground legibility >= 4.5:1)
+            // Subtle ambient album glow anchored behind the sleeve
             RadialGradient(
                 colors: [
-                    palette.glow.opacity(store.track != nil ? 0.24 : 0.10),
-                    palette.secondary.opacity(store.track != nil ? 0.10 : 0.04),
+                    palette.glow.opacity(store.track != nil ? 0.20 : 0.08),
+                    palette.secondary.opacity(store.track != nil ? 0.08 : 0.03),
                     Color.clear
                 ],
-                center: UnitPoint(x: 0.18, y: 0.35),
+                center: UnitPoint(x: 0.16, y: 0.44),
                 startRadius: 8,
-                endRadius: 260
+                endRadius: 250
             )
             .allowsHitTesting(false)
 
@@ -72,13 +72,13 @@ public struct MediaModuleView: View {
     private func activePlayerView(track: MediaTrackSnapshot, palette: MediaPalette) -> some View {
         let isLiveActive = shellState.isExpanded && track.isPlaying
 
-        return HStack(spacing: DesignTokens.s16) {
-            // Left: Uncropped square album artwork with subtle peeking vinyl disc & source badge
+        return HStack(alignment: .center, spacing: DesignTokens.s16) {
+            // Left: Uncropped 116x116 square album artwork with subtle peeking vinyl disc & source badge
             VStack(spacing: DesignTokens.s8) {
                 MediaArtworkView(
                     track: track,
                     palette: palette,
-                    size: 96,
+                    size: 116,
                     showVinylDisc: true,
                     reduceMotion: reduceMotion
                 )
@@ -95,16 +95,17 @@ public struct MediaModuleView: View {
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.07))
+                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.06))
                 )
             }
 
-            // Right: Track metadata, live equalizer, live scrubber, transport & audio output
+            // Right: Balanced stack aligned to the artwork height without dead vertical gaps
             VStack(alignment: .leading, spacing: DesignTokens.s8) {
-                HStack(alignment: .top, spacing: DesignTokens.s8) {
+                // 1. Track title, artist/album, and playing-only subtle equalizer
+                HStack(alignment: .center, spacing: DesignTokens.s8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
-                            .font(.system(size: 14.5, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(DesignTokens.primaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -125,92 +126,68 @@ public struct MediaModuleView: View {
 
                     Spacer(minLength: DesignTokens.s4)
 
-                    MediaLiveEqualizerView(
-                        isPlaying: isLiveActive,
-                        palette: palette,
-                        reduceMotion: reduceMotion,
-                        barCount: 6,
-                        maxHeight: 16
-                    )
-                    .padding(.top, 2)
+                    if isLiveActive {
+                        MediaLiveEqualizerView(
+                            isPlaying: true,
+                            palette: palette,
+                            reduceMotion: reduceMotion,
+                            barCount: 5,
+                            maxHeight: 13
+                        )
+                        .opacity(0.82)
+                    }
                 }
 
-                // Hover-independent live scrubber (stops completely while collapsed or paused)
+                // 2. Slim live scrubber (stops completely while collapsed, paused, or scrubbing)
                 scrubberSection(track: track, palette: palette)
 
-                Spacer(minLength: 0)
-
-                // Bottom control deck: Output selector | Glass Transport | Volume
-                HStack(spacing: DesignTokens.s8) {
-                    outputDeviceMenu
-                        .frame(maxWidth: 136, alignment: .leading)
-
-                    Spacer(minLength: 0)
-
-                    HStack(spacing: DesignTokens.s12) {
-                        transportButton(systemImage: "backward.fill", size: 28, label: "前の曲") {
-                            Task {
-                                await store.previousTrack()
-                                onFeedback()
-                            }
-                        }
-
-                        Button {
-                            Task {
-                                await store.togglePlayPause()
-                                onFeedback()
-                            }
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                palette.primary.opacity(0.48),
-                                                palette.secondary.opacity(0.36)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                                Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [Color.white.opacity(0.55), palette.primary.opacity(0.50)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.9
-                                    )
-                                Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(DesignTokens.primaryText)
-                                    .offset(x: track.isPlaying ? 0 : 1)
-                            }
-                            .frame(width: 36, height: 36)
-                            .shadow(color: palette.glow.opacity(track.isPlaying ? 0.42 : 0.16), radius: 8, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(track.isPlaying ? "一時停止" : "再生")
-
-                        transportButton(systemImage: "forward.fill", size: 28, label: "次の曲") {
-                            Task {
-                                await store.nextTrack()
-                                onFeedback()
-                            }
+                // 3. Clean borderless transport controls
+                HStack(spacing: DesignTokens.s24) {
+                    transportButton(id: "prev", systemImage: "backward.fill", iconSize: 15, hitSize: 32, label: "前の曲") {
+                        Task {
+                            await store.previousTrack()
+                            onFeedback()
                         }
                     }
+
+                    transportButton(
+                        id: "play",
+                        systemImage: track.isPlaying ? "pause.fill" : "play.fill",
+                        iconSize: 22,
+                        hitSize: 36,
+                        iconOffsetX: track.isPlaying ? 0 : 1,
+                        label: track.isPlaying ? "一時停止" : "再生"
+                    ) {
+                        Task {
+                            await store.togglePlayPause()
+                            onFeedback()
+                        }
+                    }
+
+                    transportButton(id: "next", systemImage: "forward.fill", iconSize: 15, hitSize: 32, label: "次の曲") {
+                        Task {
+                            await store.nextTrack()
+                            onFeedback()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+
+                // 4. Spacious output selector & slim Apple Music-style volume control
+                HStack(spacing: DesignTokens.s12) {
+                    outputDeviceMenu
+                        .frame(maxWidth: 220, alignment: .leading)
 
                     Spacer(minLength: 0)
 
                     compactVolumeControl
-                        .frame(maxWidth: 112, alignment: .trailing)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, DesignTokens.s16)
         .padding(.vertical, DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
     @ViewBuilder
@@ -229,64 +206,38 @@ public struct MediaModuleView: View {
         let liveFraction = scrubFraction ?? track.progressFraction(at: now)
         let currentSec = track.duration > 0 ? liveFraction * track.duration : track.position
         let remainingSec = max(0, track.duration - currentSec)
+        let fillGradient = LinearGradient(
+            colors: [palette.primary, palette.secondary],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
 
-        return VStack(spacing: DesignTokens.s4) {
-            GeometryReader { proxy in
-                let width = max(1, proxy.size.width)
-                let barHeight: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 6 : 4
-                let knobDiameter: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 11 : 7
-                let clamped = min(1, max(0, liveFraction))
-
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(increaseContrast ? 0.22 : 0.14))
-                        .frame(height: barHeight)
-
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [palette.primary, palette.secondary],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: max(barHeight, width * clamped), height: barHeight)
-                        .shadow(color: palette.glow.opacity(0.45), radius: 4, y: 0)
-
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: knobDiameter, height: knobDiameter)
-                        .shadow(color: palette.glow.opacity(0.75), radius: 4)
-                        .offset(x: max(0, min(width - knobDiameter, width * clamped - knobDiameter / 2)))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .contentShape(Rectangle())
-                .onHover { hovering in
-                    withAnimation(MotionTokens.micro(reduceMotion: reduceMotion)) {
-                        isHoveringScrubber = hovering
+        return VStack(spacing: 2) {
+            PocketSlimSlider(
+                value: min(1, max(0, liveFraction)),
+                range: 0...1,
+                fill: AnyShapeStyle(fillGradient),
+                glowColor: palette.glow,
+                increaseContrast: increaseContrast,
+                reduceMotion: reduceMotion,
+                accessibilityLabel: "再生位置",
+                accessibilityValueText: MediaTrackSnapshot.formatTimestamp(currentSec),
+                onChanged: { frac in
+                    guard track.duration > 0 else { return }
+                    store.isScrubbing = true
+                    scrubFraction = frac
+                },
+                onEnded: { finalFrac in
+                    guard track.duration > 0 else { return }
+                    let targetSec = finalFrac * track.duration
+                    scrubFraction = nil
+                    store.isScrubbing = false
+                    Task {
+                        await store.seek(to: targetSec)
+                        onFeedback()
                     }
                 }
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard track.duration > 0 else { return }
-                            store.isScrubbing = true
-                            scrubFraction = min(1, max(0, value.location.x / width))
-                        }
-                        .onEnded { value in
-                            guard track.duration > 0 else { return }
-                            let finalFrac = min(1, max(0, value.location.x / width))
-                            let targetSec = finalFrac * track.duration
-                            scrubFraction = nil
-                            store.isScrubbing = false
-                            Task {
-                                await store.seek(to: targetSec)
-                                onFeedback()
-                            }
-                        }
-                )
-            }
-            .frame(height: 14)
+            )
 
             HStack {
                 Text(MediaTrackSnapshot.formatTimestamp(currentSec))
@@ -322,37 +273,42 @@ public struct MediaModuleView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Image(systemName: current?.systemImage ?? "airplayaudio")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .regular))
                     .foregroundStyle(store.palette.primary)
                 Text(current?.name ?? "出力先")
                     .font(DesignTokens.microFont)
-                    .foregroundStyle(DesignTokens.primaryText.opacity(0.92))
+                    .foregroundStyle(DesignTokens.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, DesignTokens.s8)
         .padding(.vertical, 4)
         .background(
             Capsule()
-                .fill(Color.white.opacity(increaseContrast ? 0.16 : 0.09))
+                .fill(Color.white.opacity(increaseContrast ? 0.16 : 0.08))
         )
         .overlay(
-            Capsule()
-                .strokeBorder(Color.white.opacity(increaseContrast ? 0.28 : 0.16), lineWidth: 0.65)
+            Group {
+                if increaseContrast {
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                }
+            }
         )
-        .help("音声出力先を切り替え（CoreAudio 公開 API）")
+        .help("音声出力先を切り替え")
     }
 
     @ViewBuilder
     private var compactVolumeControl: some View {
         if let device = store.currentOutputDevice {
             if device.isVolumeSettable, let vol = device.volume {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Button {
                         store.toggleOutputMute()
                         onFeedback()
@@ -360,18 +316,23 @@ public struct MediaModuleView: View {
                         Image(systemName: device.isMuted || vol <= 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                             .font(.system(size: 10.5))
                             .foregroundStyle(DesignTokens.secondaryText)
+                            .frame(width: 16, height: 16)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(device.isMuted ? "ミュート解除" : "ミュート")
 
-                    Slider(
-                        value: Binding(
-                            get: { Double(vol) },
-                            set: { store.setOutputVolume(Float($0)) }
-                        ),
-                        in: 0...1
+                    PocketSlimSlider(
+                        value: Double(device.isMuted ? 0 : vol),
+                        range: 0...1,
+                        fill: AnyShapeStyle(Color.white.opacity(0.82)),
+                        increaseContrast: increaseContrast,
+                        reduceMotion: reduceMotion,
+                        accessibilityLabel: "音量",
+                        onChanged: { newVal in
+                            store.setOutputVolume(Float(newVal))
+                        }
                     )
-                    .controlSize(.mini)
-                    .frame(width: 68)
+                    .frame(width: 92)
                 }
             } else {
                 HStack(spacing: 4) {
@@ -388,26 +349,32 @@ public struct MediaModuleView: View {
     }
 
     private func transportButton(
+        id: String,
         systemImage: String,
-        size: CGFloat,
+        iconSize: CGFloat,
+        hitSize: CGFloat,
+        iconOffsetX: CGFloat = 0,
         label: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let isHovered = hoveredTransport == id
+        return Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(DesignTokens.primaryText.opacity(0.90))
-                .frame(width: size, height: size)
+                .font(.system(size: iconSize, weight: id == "play" ? .semibold : .medium))
+                .foregroundStyle(isHovered ? DesignTokens.primaryText : DesignTokens.primaryText.opacity(id == "play" ? 0.96 : 0.84))
+                .offset(x: iconOffsetX)
+                .frame(width: hitSize, height: hitSize)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                        .fill(isHovered ? Color.white.opacity(0.10) : .clear)
                 )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
-                )
+                .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTransport = hovering ? id : (hoveredTransport == id ? nil : hoveredTransport)
+        }
         .accessibilityLabel(label)
     }
 
@@ -417,8 +384,8 @@ public struct MediaModuleView: View {
         case .automationDenied:
             ModuleStateView(
                 state: .permissionDenied,
-                title: "音楽アプリへの操作権限（オートメーション）が必要です",
-                message: "公開 API（Apple Events）で Apple Music / Spotify を制御するため、システム設定の「オートメーション」で許可してください。",
+                title: "音楽アプリへの操作権限が必要です",
+                message: "Apple Music / Spotify を制御するため、システム設定の「オートメーション」で許可してください。",
                 systemImage: "lock.shield",
                 accentColor: DesignTokens.errorRed,
                 settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
@@ -435,7 +402,7 @@ public struct MediaModuleView: View {
                 Task { await store.connectAndRefresh() }
             }
         case .noRunningPlayer:
-            HStack(spacing: 16) {
+            HStack(spacing: DesignTokens.s16) {
                 MediaArtworkView(
                     track: nil,
                     palette: .defaultPurple,
@@ -448,34 +415,33 @@ public struct MediaModuleView: View {
                     Text("再生中のアプリが見つかりません")
                         .font(DesignTokens.titleFont)
                         .foregroundStyle(DesignTokens.primaryText)
-                    Text("Apple Music または Spotify を起動して再生すると操作できます（公開 API のみ使用）。")
+                    Text("Apple Music または Spotify を起動して再生すると操作できます。")
                         .font(DesignTokens.captionFont)
                         .foregroundStyle(DesignTokens.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: DesignTokens.s8) {
                         Button("Apple Music を開く") {
                             store.openSourceApp(.appleMusic)
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: MediaSourceApp.appleMusic.badgeAccent, compact: true))
+                        .buttonStyle(PocketAccentButtonStyle(accent: MediaSourceApp.appleMusic.badgeAccent, compact: true, increaseContrast: increaseContrast))
 
                         Button("Spotify を開く") {
                             store.openSourceApp(.spotify)
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: MediaSourceApp.spotify.badgeAccent, compact: true))
+                        .buttonStyle(PocketAccentButtonStyle(accent: MediaSourceApp.spotify.badgeAccent, compact: true, increaseContrast: increaseContrast))
 
                         Button("再読み込み") {
                             Task { await store.connectAndRefresh() }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(14)
+            .padding(DesignTokens.s16)
         case .idle, .connected:
-            HStack(spacing: 16) {
+            HStack(spacing: DesignTokens.s16) {
                 MediaArtworkView(
                     track: nil,
                     palette: .defaultPurple,
@@ -485,7 +451,7 @@ public struct MediaModuleView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("音楽コントロール（公開 API 連携）")
+                    Text("音楽コントロール")
                         .font(DesignTokens.titleFont)
                         .foregroundStyle(DesignTokens.primaryText)
                     Text("起動時は権限を要求しません。接続すると起動中の Apple Music / Spotify の再生・シーク・出力先切替を行えます。")
@@ -493,21 +459,21 @@ public struct MediaModuleView: View {
                         .foregroundStyle(DesignTokens.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: DesignTokens.s8) {
                         Button("Apple Music / Spotify に接続") {
                             Task {
                                 await store.connectAndRefresh()
                                 onFeedback()
                             }
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.mediaPurple))
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.mediaPurple, increaseContrast: increaseContrast))
 
                         outputDeviceMenu
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(14)
+            .padding(DesignTokens.s16)
         }
     }
 }

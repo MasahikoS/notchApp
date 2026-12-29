@@ -70,10 +70,10 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .shelf: return "tray.and.arrow.down"
         case .media: return "music.note"
-        case .pdfMerger: return "doc.append"
-        case .imageConverter: return "photo.on.rectangle.angled"
-        case .clipboard: return "doc.on.clipboard"
-        case .snippets: return "text.badge.plus"
+        case .pdfMerger: return "doc.on.doc"
+        case .imageConverter: return "photo"
+        case .clipboard: return "clipboard"
+        case .snippets: return "doc.text"
         case .ocr: return "text.viewfinder"
         case .focus: return "timer"
         case .calendar: return "calendar"
@@ -81,6 +81,24 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "speaker.wave.2"
         case .voice: return "mic"
         case .weather: return "cloud.sun"
+        }
+    }
+
+    public var selectedSystemImage: String {
+        switch self {
+        case .shelf: return "tray.and.arrow.down.fill"
+        case .media: return "music.note"
+        case .pdfMerger: return "doc.on.doc.fill"
+        case .imageConverter: return "photo.fill"
+        case .clipboard: return "clipboard.fill"
+        case .snippets: return "doc.text.fill"
+        case .ocr: return "text.viewfinder"
+        case .focus: return "timer"
+        case .calendar: return "calendar"
+        case .devStatus: return "terminal.fill"
+        case .system: return "speaker.wave.2.fill"
+        case .voice: return "mic.fill"
+        case .weather: return "cloud.sun.fill"
         }
     }
 

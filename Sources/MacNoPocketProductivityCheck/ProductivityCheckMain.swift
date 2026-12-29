@@ -197,6 +197,18 @@ enum ProductivityCheckMain {
             let origPDF1Bytes = (try? Data(contentsOf: pdf1URL)) ?? Data()
             let origPDF2Bytes = (try? Data(contentsOf: pdf2URL)) ?? Data()
 
+            // 5b. ClipboardStore ImageIO thumbnail & header-only pixel dimensions check
+            try? storage.ensureDirectory(at: storage.clipboardImagesDirectory)
+            let clipImgName = "check_clip_sample.png"
+            let clipImgDest = storage.clipboardImagesDirectory.appendingPathComponent(clipImgName)
+            try? FileManager.default.copyItem(at: textPNGURL, to: clipImgDest)
+            let clipImgEntry = ClipboardEntry(kind: .image, imageFilename: clipImgName, createdAt: now)
+            clipboard.insertManualEntry(clipImgEntry)
+            let thumbLoaded = clipboard.thumbnail(for: clipImgEntry)
+            let dimsText = clipboard.imageDimensionsText(for: clipImgEntry)
+            expectLocal(thumbLoaded != nil, "ClipboardStore loads real ImageIO thumbnail for image entry")
+            expectLocal(dimsText == "680×180", "ClipboardStore reads pixel dimensions header without full decode (got \(dimsText ?? "nil"))")
+
             return PreparedFixtures(
                 failures: localFailures,
                 textPNGURL: textPNGURL,

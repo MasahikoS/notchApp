@@ -69,10 +69,22 @@ public struct PDFMergerModuleView: View {
             } else if store.items.isEmpty {
                 ModuleStateView(
                     state: .empty,
-                    title: "PDF 結合（PDFKit）",
+                    title: "PDF 結合",
                     message: "複数の PDF や画像をドロップ／追加し、順番を入れ替えて単一 PDF に書き出せます。",
-                    systemImage: "doc.append",
-                    accentColor: DesignTokens.toolsCyan
+                    systemImage: "doc.on.doc",
+                    accentColor: DesignTokens.toolsCyan,
+                    isDragHighlighted: shellState.isDraggingOverPanel
+                )
+                .overlay(
+                    Group {
+                        if shellState.isDraggingOverPanel {
+                            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                                .strokeBorder(
+                                    DesignTokens.toolsCyan.opacity(0.80),
+                                    style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                                )
+                        }
+                    }
                 )
             } else {
                 VStack(spacing: DesignTokens.s8) {
@@ -124,7 +136,7 @@ public struct PDFMergerModuleView: View {
                                 }
                             }
                         }
-                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
                     }
                 }
             }
@@ -185,10 +197,10 @@ public struct PDFMergerModuleView: View {
             .accessibilityLabel("\(item.displayName)を除外")
         }
         .padding(.horizontal, DesignTokens.s8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
     }
 

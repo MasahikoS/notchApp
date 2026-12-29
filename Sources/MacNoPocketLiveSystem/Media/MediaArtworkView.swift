@@ -27,14 +27,14 @@ public struct MediaArtworkView: View {
     }
 
     public var body: some View {
-        let cornerRadius = min(10, max(6, size * 0.10))
+        let cornerRadius = size >= 96 ? DesignTokens.nestedControlRadius : max(4, (size / 96) * DesignTokens.nestedControlRadius)
         let isPlaying = track?.isPlaying == true
 
         ZStack(alignment: .leading) {
             if showVinylDisc {
                 vinylDisc
-                    .offset(x: isPlaying ? size * 0.24 : size * 0.06)
-                    .opacity(isPlaying ? 0.94 : 0.42)
+                    .offset(x: isPlaying ? size * 0.22 : size * 0.06)
+                    .opacity(isPlaying ? 0.92 : 0.36)
                     .animation(
                         MotionTokens.expand(reduceMotion: reduceMotion),
                         value: isPlaying
@@ -48,22 +48,11 @@ public struct MediaArtworkView: View {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.32),
-                                    Color.white.opacity(0.08),
-                                    palette.primary.opacity(0.28)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.75
-                        )
+                        .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                 )
-                .shadow(color: palette.glow.opacity(isPlaying ? 0.30 : 0.12), radius: isPlaying ? 10 : 5, y: 3)
+                .shadow(color: palette.glow.opacity(isPlaying ? 0.24 : 0.10), radius: isPlaying ? 8 : 4, y: 2)
         }
-        .frame(width: showVinylDisc ? size * 1.24 : size, height: size, alignment: .leading)
+        .frame(width: showVinylDisc ? size * 1.22 : size, height: size, alignment: .leading)
     }
 
     @ViewBuilder

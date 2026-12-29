@@ -122,12 +122,16 @@ public struct ShelfCardView: View {
         .padding(2)
         .frame(height: DesignTokens.toolbarButtonHeight)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                 .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+            Group {
+                if increaseContrast {
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: true), lineWidth: 0.75)
+                }
+            }
         )
     }
 
@@ -139,12 +143,12 @@ public struct ShelfCardView: View {
             }
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? DesignTokens.shelfMint : DesignTokens.secondaryText)
                 .frame(width: 24, height: 22)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isSelected ? DesignTokens.shelfMint.opacity(0.24) : Color.clear)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isSelected ? DesignTokens.shelfMint.opacity(increaseContrast ? 0.28 : 0.20) : Color.clear)
                 )
                 .contentShape(Rectangle())
         }
@@ -155,15 +159,17 @@ public struct ShelfCardView: View {
     }
 
     private var emptyDropZone: some View {
-        VStack(spacing: DesignTokens.s8) {
+        let isDragging = shellState.isDraggingOverPanel
+        return VStack(spacing: DesignTokens.s8) {
             Image(systemName: "tray.and.arrow.down")
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.shelfMint.opacity(0.85))
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(isDragging ? DesignTokens.shelfMint : DesignTokens.secondaryText)
+                .scaleEffect(isDragging && !reduceMotion ? 1.06 : 1.0)
                 .frame(width: 24, height: 24)
             VStack(spacing: DesignTokens.s4) {
-                Text(shellState.isDraggingOverPanel ? "ここにドロップして参照追加" : "一時置き場（参照専用）")
+                Text(isDragging ? "ここにドロップして参照追加" : "一時置き場")
                     .font(DesignTokens.titleFont)
-                    .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.primaryText)
+                    .foregroundStyle(isDragging ? DesignTokens.shelfMint : DesignTokens.primaryText)
                     .lineLimit(1)
                 Text("ファイルをドロップまたは「+ ファイルを追加」。元ファイルは移動・削除しません。")
                     .font(DesignTokens.captionFont)
@@ -176,23 +182,19 @@ public struct ShelfCardView: View {
         .padding(.vertical, DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .overlay(
-            RoundedRectangle(
-                cornerRadius: DesignTokens.concentricRadius(
-                    outer: DesignTokens.expandedOuterRadius - DesignTokens.innerCardPadding,
-                    inset: DesignTokens.s4,
-                    minimum: 8
-                ),
-                style: .continuous
-            )
-            .strokeBorder(
-                shellState.isDraggingOverPanel
-                    ? DesignTokens.shelfMint.opacity(0.85)
-                    : Color.white.opacity(increaseContrast ? 0.28 : 0.14),
-                style: StrokeStyle(lineWidth: 1, dash: [4, 4])
-            )
+            Group {
+                if isDragging {
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                        .strokeBorder(
+                            DesignTokens.shelfMint.opacity(0.85),
+                            style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                        )
+                }
+            }
         )
+        .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isDragging)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("ファイル一時置き場。空の状態。ドロップまたは追加ボタンで参照登録できます")
+        .accessibilityLabel("一時置き場。空の状態。ドロップまたは追加ボタンで参照登録できます")
     }
 
     private func shelfRow(_ item: ShelfItem) -> some View {
@@ -207,7 +209,7 @@ public struct ShelfCardView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 20, height: 20)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.nestedThumbnailRadius, style: .continuous))
                         .opacity(item.existsOnDisk ? 1.0 : 0.45)
 
                     Text(item.displayName)
@@ -247,8 +249,8 @@ public struct ShelfCardView: View {
         .padding(.horizontal, DesignTokens.s8)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
         .contextMenu {
             itemMenuButtons(item)
@@ -267,7 +269,7 @@ public struct ShelfCardView: View {
                     }
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedThumbnailRadius, style: .continuous)
                             .fill(Color.white.opacity(increaseContrast ? 0.08 : 0.04))
 
                         Image(nsImage: store.icon(for: item))
@@ -320,12 +322,16 @@ public struct ShelfCardView: View {
         }
         .padding(DesignTokens.s4)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+            Group {
+                if increaseContrast {
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                        .strokeBorder(DesignTokens.innerCardStroke(increaseContrast: true), lineWidth: 0.75)
+                }
+            }
         )
         .contextMenu {
             itemMenuButtons(item)

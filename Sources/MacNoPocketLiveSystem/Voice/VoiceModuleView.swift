@@ -12,6 +12,7 @@ public struct VoiceModuleView: View {
     public let onFeedback: () -> Void
 
     @FocusState private var isEditorFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: VoiceStore,
@@ -36,14 +37,15 @@ public struct VoiceModuleView: View {
                     }
                 } label: {
                     Text(lang.label)
-                        .font(DesignTokens.microFont)
+                        .font(.system(size: 10, weight: selected ? .semibold : .medium))
                         .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                         .padding(.horizontal, DesignTokens.s8)
-                        .frame(height: 24)
+                        .frame(height: 22)
                         .background(
                             Capsule()
-                                .fill(selected ? DesignTokens.devBlue.opacity(0.28) : Color.white.opacity(0.08))
+                                .fill(selected ? DesignTokens.devBlue.opacity(increaseContrast ? 0.28 : 0.20) : .clear)
                         )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isRecording)
@@ -62,7 +64,7 @@ public struct VoiceModuleView: View {
             } label: {
                 Label(store.isRecording ? "停止" : "録音開始", systemImage: store.isRecording ? "stop.fill" : "mic.fill")
             }
-            .buttonStyle(PocketAccentButtonStyle(accent: store.isRecording ? DesignTokens.errorRed : DesignTokens.devBlue))
+            .buttonStyle(PocketAccentButtonStyle(accent: store.isRecording ? DesignTokens.errorRed : DesignTokens.devBlue, increaseContrast: increaseContrast))
 
             if store.isRecording {
                 HStack(spacing: DesignTokens.s4) {
@@ -150,9 +152,11 @@ public struct VoiceModuleView: View {
                         .font(DesignTokens.captionFont)
                         .scrollContentBackground(.hidden)
                         .padding(5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                        .pocketInputSurface(
+                            isFocused: isEditorFocused,
+                            accent: DesignTokens.devBlue,
+                            increaseContrast: increaseContrast,
+                            reduceMotion: reduceMotion
                         )
                         .overlay(alignment: .topLeading) {
                             if store.transcript.isEmpty {
@@ -181,8 +185,7 @@ public struct VoiceModuleView: View {
                             store.copyTranscript()
                             onFeedback()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .buttonStyle(PocketQuietRowButtonStyle(increaseContrast: increaseContrast))
                         .disabled(store.transcript.isEmpty)
                     }
                 }
@@ -218,8 +221,8 @@ public struct VoiceModuleView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                            .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
                     )
 
                     HStack {
@@ -228,8 +231,7 @@ public struct VoiceModuleView: View {
                             store.copyTranslation()
                             onFeedback()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .buttonStyle(PocketQuietRowButtonStyle(increaseContrast: increaseContrast))
                         .disabled(store.translatedText.isEmpty)
                     }
                 }

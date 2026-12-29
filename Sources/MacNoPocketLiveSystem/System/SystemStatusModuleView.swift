@@ -8,6 +8,8 @@ public struct SystemStatusModuleView: View {
     public let increaseContrast: Bool
     public let onFeedback: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public init(
         store: SystemStatusStore,
         increaseContrast: Bool,
@@ -31,7 +33,7 @@ public struct SystemStatusModuleView: View {
             .padding(.horizontal, DesignTokens.s8)
             .frame(height: DesignTokens.toolbarButtonHeight)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                     .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
             )
 
@@ -70,14 +72,17 @@ public struct SystemStatusModuleView: View {
                                 }
                                 .buttonStyle(.plain)
 
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(vol) },
-                                        set: { store.setVolume(Float($0)) }
-                                    ),
-                                    in: 0...1
+                                PocketSlimSlider(
+                                    value: Double(current.isMuted ? 0 : vol),
+                                    range: 0...1,
+                                    fill: AnyShapeStyle(DesignTokens.devBlue.opacity(0.90)),
+                                    increaseContrast: increaseContrast,
+                                    reduceMotion: reduceMotion,
+                                    accessibilityLabel: "出力音量",
+                                    onChanged: { newVal in
+                                        store.setVolume(Float(newVal))
+                                    }
                                 )
-                                .controlSize(.mini)
                                 .frame(width: 110)
 
                                 Text("\(Int((vol * 100).rounded()))%")
@@ -101,8 +106,8 @@ public struct SystemStatusModuleView: View {
                     .padding(.horizontal, DesignTokens.s8)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+                        RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                            .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
                     )
                 }
 
@@ -120,7 +125,7 @@ public struct SystemStatusModuleView: View {
                                         .frame(width: 16)
                                     Text(device.name)
                                         .font(DesignTokens.captionFont)
-                                        .foregroundStyle(DesignTokens.primaryText)
+                                        .foregroundStyle(device.isDefault ? DesignTokens.primaryText : DesignTokens.secondaryText)
                                         .lineLimit(1)
                                     if !device.isVolumeSettable {
                                         Text("音量固定")
@@ -135,10 +140,10 @@ public struct SystemStatusModuleView: View {
                                     }
                                 }
                                 .padding(.horizontal, DesignTokens.s8)
-                                .padding(.vertical, 4)
+                                .padding(.vertical, 5)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(device.isDefault ? DesignTokens.devBlue.opacity(0.20) : Color.white.opacity(0.05))
+                                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                                        .fill(device.isDefault ? DesignTokens.devBlue.opacity(increaseContrast ? 0.26 : 0.18) : DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
                                 )
                                 .contentShape(Rectangle())
                             }

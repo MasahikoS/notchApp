@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import MacNoPocketCore
 import Observation
 
@@ -26,6 +27,8 @@ public final class ClipboardStore {
     @ObservationIgnored private var lastObservedChangeCount: Int = 0
     @ObservationIgnored private var lastWrittenChangeCount: Int?
     @ObservationIgnored private var isScreenAsleep: Bool = false
+    @ObservationIgnored private var thumbnailCache: [UUID: NSImage] = [:]
+    @ObservationIgnored private var dimensionCache: [UUID: String] = [:]
     @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     public static let concealedPasteboardTypes: Set<String> = [
@@ -210,7 +213,13 @@ public final class ClipboardStore {
                 let filename = "\(UUID().uuidString).png"
                 let destination = storage.clipboardImagesDirectory.appendingPathComponent(filename)
                 try png.write(to: destination, options: [.atomic])
-                let entry = ClipboardEntry(kind: .image, imageFilename: filename, sourceAppBundleID: frontBundle)
+                let entry = ClipboardEntry(
+                    kind: .image,
+                    imageFilename: filename,
+                    imagePixelWidth: rep.pixelsWide > 0 ? rep.pixelsWide : nil,
+                    imagePixelHeight: rep.pixelsHigh > 0 ? rep.pixelsHigh : nil,
+                    sourceAppBundleID: frontBundle
+                )
                 entries.insert(entry, at: 0)
                 applyPrune()
                 persistHistory()
@@ -227,6 +236,59 @@ public final class ClipboardStore {
         guard let filename = entry.imageFilename else { return nil }
         let url = storage.clipboardImagesDirectory.appendingPathComponent(filename)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Generates and caches a small square-friendly thumbnail for `.image` entries using ImageIO.
+    public func thumbnail(for entry: ClipboardEntry) -> NSImage? {
+        guard entry.kind == .image else { return nil }
+        if let cached = thumbnailCache[entry.id] {
+            return cached
+        }
+        guard let url = imageURL(for: entry),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 80
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        thumbnailCache[entry.id] = image
+        return image
+    }
+
+    /// Returns image pixel dimensions (e.g. `160×112`), reading only the image header when not yet stored.
+    public func imageDimensionsText(for entry: ClipboardEntry) -> String? {
+        guard entry.kind == .image else { return nil }
+        if let stored = entry.formattedImageDimensions {
+            return stored
+        }
+        if let cached = dimensionCache[entry.id] {
+            return cached
+        }
+        guard let url = imageURL(for: entry),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0 else {
+            return nil
+        }
+        let formatted = "\(w)×\(h)"
+        dimensionCache[entry.id] = formatted
+        return formatted
+    }
+
+    /// Injects a deterministic thumbnail and optional pixel dimension label for previews or tests.
+    public func setPreviewImage(_ image: NSImage, dimensions: String? = nil, for entryID: UUID) {
+        thumbnailCache[entryID] = image
+        if let dimensions {
+            dimensionCache[entryID] = dimensions
+        }
     }
 
     public func copyToPasteboard(_ entry: ClipboardEntry) {
@@ -262,6 +324,8 @@ public final class ClipboardStore {
         if let entry = entries.first(where: { $0.id == id }), let url = imageURL(for: entry) {
             try? FileManager.default.removeItem(at: url)
         }
+        thumbnailCache.removeValue(forKey: id)
+        dimensionCache.removeValue(forKey: id)
         entries.removeAll { $0.id == id }
         persistHistory()
     }
@@ -272,6 +336,8 @@ public final class ClipboardStore {
             if let url = imageURL(for: entry) {
                 try? FileManager.default.removeItem(at: url)
             }
+            thumbnailCache.removeValue(forKey: entry.id)
+            dimensionCache.removeValue(forKey: entry.id)
         }
         entries.removeAll { !$0.isPinned }
         persistHistory()
@@ -283,6 +349,8 @@ public final class ClipboardStore {
                 try? FileManager.default.removeItem(at: url)
             }
         }
+        thumbnailCache.removeAll()
+        dimensionCache.removeAll()
         entries.removeAll()
         persistHistory()
     }
@@ -342,6 +410,8 @@ public final class ClipboardStore {
             if let url = imageURL(for: entry) {
                 try? FileManager.default.removeItem(at: url)
             }
+            thumbnailCache.removeValue(forKey: entry.id)
+            dimensionCache.removeValue(forKey: entry.id)
         }
         entries = kept
     }

@@ -72,7 +72,7 @@ public struct PocketExpandedShellView: View {
             .padding(.horizontal, sideInset)
 
             Spacer()
-                .frame(height: DesignTokens.s8)
+                .frame(height: DesignTokens.tabBarToCardSpacing)
 
             ZStack {
                 tabBody(for: state.selectedTab)

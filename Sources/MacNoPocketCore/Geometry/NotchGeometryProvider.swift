@@ -152,11 +152,12 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
-    /// Top Safe Inset shared by ALL tabs so content can never intrude into the physical hardware notch or menu bar.
+    /// Top Safe Inset shared by ALL tabs so content can never intrude into the physical hardware notch,
+    /// while keeping the gap between the notch bottom and tab bar tight (4–8pt).
     public func topSafeInset() -> CGFloat {
         switch presentationMode {
         case .notched(let notchRect):
-            return max(notchRect.height, effectiveMenuBarHeight) + DesignTokens.expandedTopNotchExtraClearance
+            return notchRect.height + DesignTokens.expandedTopNotchExtraClearance
         case .floatingPill:
             return DesignTokens.s8
         }
@@ -209,7 +210,7 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         contentSize: CGSize = DesignTokens.unifiedExpandedBodySize
     ) -> CGSize {
         let maxBodyHeight = max(140, visibleFrame.height - DesignTokens.s48)
-        let headerOverhead = topSafeInset() + DesignTokens.tabBarHeight + DesignTokens.s8 + DesignTokens.expandedBottomPadding
+        let headerOverhead = topSafeInset() + DesignTokens.tabBarHeight + DesignTokens.tabBarToCardSpacing + DesignTokens.expandedBottomPadding
 
         switch presentationMode {
         case .notched:
@@ -312,12 +313,12 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         )
     }
 
-    /// Inner body content height guaranteed below `topSafeInset() + tabBarHeight + s8` and above `expandedBottomPadding`.
+    /// Inner body content height guaranteed below `topSafeInset() + tabBarHeight + tabBarToCardSpacing` and above `expandedBottomPadding`.
     public func expandedBodyContentHeight() -> CGFloat {
         let cardHeight = expandedCardSize().height
         return max(
             100,
-            cardHeight - topSafeInset() - DesignTokens.tabBarHeight - DesignTokens.s8 - DesignTokens.expandedBottomPadding
+            cardHeight - topSafeInset() - DesignTokens.tabBarHeight - DesignTokens.tabBarToCardSpacing - DesignTokens.expandedBottomPadding
         )
     }
 

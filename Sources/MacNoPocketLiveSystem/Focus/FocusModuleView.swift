@@ -56,14 +56,15 @@ public struct FocusModuleView: View {
                             onFeedback()
                         } label: {
                             Text(phase.title)
-                                .font(DesignTokens.captionFont)
+                                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
                                 .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                                 .padding(.horizontal, DesignTokens.s8)
                                 .padding(.vertical, DesignTokens.s4)
                                 .background(
                                     Capsule()
-                                        .fill(isSelected ? phase.accentColor.opacity(0.28) : Color.white.opacity(0.06))
+                                        .fill(isSelected ? phase.accentColor.opacity(increaseContrast ? 0.28 : 0.20) : .clear)
                                 )
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -85,7 +86,7 @@ public struct FocusModuleView: View {
                 }
 
                 VStack(alignment: .leading, spacing: DesignTokens.s4) {
-                    Text("スリープ耐性 Date 差分計測（待機時はタイマー停止）")
+                    Text("スリープ中も正確に計測（待機時は自動停止）")
                         .font(DesignTokens.microFont)
                         .foregroundStyle(DesignTokens.tertiaryText)
                     Text("本日の完了セッション: \(store.completedWorkSessions) 回")
@@ -104,10 +105,8 @@ public struct FocusModuleView: View {
                         store.reset()
                     } label: {
                         Label("リセット", systemImage: "arrow.counterclockwise")
-                            .font(DesignTokens.captionFont)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 
                     Button {
                         store.toggleStartPause()
@@ -116,9 +115,8 @@ public struct FocusModuleView: View {
                             store.runState == .running ? "一時停止" : "開始",
                             systemImage: store.runState == .running ? "pause.fill" : "play.fill"
                         )
-                        .font(DesignTokens.captionFont)
                     }
-                    .buttonStyle(PocketAccentButtonStyle(accent: accent))
+                    .buttonStyle(PocketAccentButtonStyle(accent: accent, increaseContrast: increaseContrast))
 
                     Button {
                         store.skipToNextPhase()
@@ -126,8 +124,12 @@ public struct FocusModuleView: View {
                     } label: {
                         Image(systemName: "forward.end.fill")
                             .font(.system(size: 11, weight: .medium))
-                            .frame(width: 26, height: 24)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.08)))
+                            .foregroundStyle(DesignTokens.secondaryText)
+                            .frame(width: 28, height: DesignTokens.toolbarButtonHeight)
+                            .background(
+                                RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                                    .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
+                            )
                     }
                     .buttonStyle(.plain)
                     .help("次のフェーズへスキップ")

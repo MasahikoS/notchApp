@@ -43,7 +43,7 @@ public struct CalendarModuleView: View {
             case .notDetermined:
                 ModuleStateView(
                     state: .empty,
-                    title: "カレンダー連携（未許可）",
+                    title: "カレンダー連携",
                     message: "許可すると直近の予定・残り時間・Zoom / Meet / Teams の会議リンクをローカル表示します。",
                     systemImage: "calendar",
                     accentColor: DesignTokens.devBlue,
@@ -126,14 +126,14 @@ public struct CalendarModuleView: View {
                     Label("参加", systemImage: "video.fill")
                         .font(DesignTokens.microFont)
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.devBlue, compact: true))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.devBlue, compact: true, increaseContrast: increaseContrast))
             }
         }
         .padding(.horizontal, DesignTokens.s8)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
     }
 }

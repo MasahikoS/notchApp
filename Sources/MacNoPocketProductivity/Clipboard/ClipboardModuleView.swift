@@ -9,7 +9,9 @@ public struct ClipboardModuleView: View {
 
     @State private var query: String = ""
     @State private var kindFilter: ClipboardItemKind?
+    @State private var hoveredFilter: ClipboardItemKind??
     @FocusState private var isSearchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: ClipboardStore,
@@ -30,7 +32,7 @@ public struct ClipboardModuleView: View {
                     Circle()
                         .fill(DesignTokens.tertiaryText)
                         .frame(width: 6, height: 6)
-                    Text("クリップボード履歴（初期 OFF）")
+                    Text("クリップボード履歴")
                         .font(DesignTokens.captionFont)
                         .foregroundStyle(DesignTokens.secondaryText)
                 }
@@ -39,7 +41,7 @@ public struct ClipboardModuleView: View {
                     store.setRecordingEnabled(true)
                     onFeedback()
                 }
-                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, increaseContrast: increaseContrast))
             } else if store.accessState == .denied {
                 HStack(spacing: 6) {
                     Circle()
@@ -50,10 +52,12 @@ public struct ClipboardModuleView: View {
                         .foregroundStyle(DesignTokens.errorRed)
                 }
                 Spacer(minLength: 0)
-                Button("今すぐ取得") {
+                Button {
                     if store.captureCurrentPasteboardOnce(force: true) {
                         onFeedback()
                     }
+                } label: {
+                    Label("取得", systemImage: "arrow.down.doc")
                 }
                 .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
             } else {
@@ -69,13 +73,11 @@ public struct ClipboardModuleView: View {
                 }
                 .padding(.horizontal, DesignTokens.s8)
                 .frame(height: DesignTokens.toolbarButtonHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(DesignTokens.controlSurfaceFill(increaseContrast: increaseContrast))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(DesignTokens.controlSurfaceStroke(increaseContrast: increaseContrast), lineWidth: 0.65)
+                .pocketInputSurface(
+                    isFocused: isSearchFocused,
+                    accent: DesignTokens.toolsCyan,
+                    increaseContrast: increaseContrast,
+                    reduceMotion: reduceMotion
                 )
 
                 kindFilterPill(title: "すべて", kind: nil)
@@ -83,13 +85,15 @@ public struct ClipboardModuleView: View {
                     kindFilterPill(title: kind.label, kind: kind)
                 }
 
-                Button("今すぐ") {
+                Button {
                     if store.captureCurrentPasteboardOnce(force: true) {
                         onFeedback()
                     }
+                } label: {
+                    Label("取得", systemImage: "arrow.down.doc")
                 }
                 .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
-                .help("現在のクリップボードを手動で1件取り込む")
+                .help("現在のクリップボードを取り込む")
 
                 Menu {
                     Toggle("自動記録を有効にする", isOn: Binding(
@@ -113,9 +117,9 @@ public struct ClipboardModuleView: View {
             if !store.settings.isRecordingEnabled && store.entries.isEmpty {
                 ModuleStateView(
                     state: .empty,
-                    title: "クリップボード履歴（初期 OFF）",
-                    message: "起動時は読み取りません。有効にするとローカル（0700）にのみ保存し、1Password 等は自動除外します。",
-                    systemImage: "doc.on.clipboard",
+                    title: "クリップボード履歴",
+                    message: "起動時は読み取りません。有効にするとローカルにのみ保存し、1Password 等は自動除外します。",
+                    systemImage: "clipboard",
                     accentColor: DesignTokens.toolsCyan,
                     actionTitle: "履歴の記録を有効にする"
                 ) {
@@ -159,7 +163,7 @@ public struct ClipboardModuleView: View {
                         .font(DesignTokens.microFont)
                         .foregroundStyle(DesignTokens.secondaryText)
                     Spacer(minLength: 0)
-                    Button("今すぐ1件取得") {
+                    Button("取得") {
                         if store.captureCurrentPasteboardOnce(force: true) {
                             onFeedback()
                         }
@@ -169,7 +173,7 @@ public struct ClipboardModuleView: View {
                 .padding(.horizontal, DesignTokens.s8)
                 .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
                         .fill(DesignTokens.focusAmber.opacity(0.14))
                 )
             }
@@ -179,8 +183,8 @@ public struct ClipboardModuleView: View {
                 ModuleStateView(
                     state: .empty,
                     title: query.isEmpty ? "まだ履歴がありません" : "該当する履歴がありません",
-                    message: query.isEmpty ? "コピー後に反映されます。「今すぐ」で手動取り込みも可能です。" : "検索条件やフィルタを変更してお試しください。",
-                    systemImage: "doc.on.clipboard",
+                    message: query.isEmpty ? "コピー後に反映されます。「取得」で手動取り込みも可能です。" : "検索条件やフィルタを変更してお試しください。",
+                    systemImage: "clipboard",
                     accentColor: DesignTokens.toolsCyan
                 )
             } else {
@@ -199,46 +203,73 @@ public struct ClipboardModuleView: View {
 
     private func kindFilterPill(title: String, kind: ClipboardItemKind?) -> some View {
         let selected = kindFilter == kind
+        let isHovered = hoveredFilter.map { $0 == kind } ?? false
+        let pillFill: Color = {
+            if selected {
+                return DesignTokens.toolsCyan.opacity(increaseContrast ? 0.28 : 0.20)
+            }
+            return isHovered ? Color.white.opacity(0.07) : .clear
+        }()
+
         return Button {
             kindFilter = kind
         } label: {
             Text(title)
-                .font(DesignTokens.microFont)
+                .font(.system(size: 10, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? DesignTokens.primaryText : DesignTokens.secondaryText)
                 .padding(.horizontal, 7)
-                .frame(height: 24)
-                .background(
-                    Capsule()
-                        .fill(selected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.08))
-                )
+                .frame(height: 22)
+                .background(Capsule().fill(pillFill))
+                .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredFilter = kind
+            } else if hoveredFilter.map({ $0 == kind }) == true {
+                hoveredFilter = nil
+            }
+        }
     }
 
     private func entryRow(_ entry: ClipboardEntry) -> some View {
         HStack(spacing: DesignTokens.s8) {
-            Image(systemName: entry.kind.systemImage)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(entry.isPinned ? DesignTokens.focusAmber : DesignTokens.toolsCyan)
-                .frame(width: 18)
+            entryLeadingAccessory(entry)
 
-            Text(entry.summaryText)
-                .font(DesignTokens.captionFont)
-                .foregroundStyle(DesignTokens.primaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if entry.kind == .image {
+                HStack(spacing: 6) {
+                    Text(entry.summaryText)
+                        .font(DesignTokens.captionFont)
+                        .foregroundStyle(DesignTokens.primaryText)
+                        .lineLimit(1)
+                    if let dimensions = store.imageDimensionsText(for: entry) {
+                        Text(dimensions)
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+            } else {
+                Text(entry.summaryText)
+                    .font(DesignTokens.captionFont)
+                    .foregroundStyle(DesignTokens.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
 
             Spacer(minLength: 0)
 
-            Button {
+            Text(entry.formattedCaptureTime)
+                .font(DesignTokens.microFont.monospacedDigit())
+                .foregroundStyle(DesignTokens.tertiaryText)
+                .lineLimit(1)
+
+            Button("コピー") {
                 store.copyToPasteboard(entry)
                 onFeedback()
-            } label: {
-                Text("コピー")
-                    .font(DesignTokens.microFont)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
+            .buttonStyle(PocketQuietRowButtonStyle(increaseContrast: increaseContrast))
 
             Button {
                 store.togglePin(id: entry.id)
@@ -262,10 +293,39 @@ public struct ClipboardModuleView: View {
             .accessibilityLabel("この履歴を削除")
         }
         .padding(.horizontal, DesignTokens.s8)
-        .padding(.vertical, 5)
+        .padding(.vertical, DesignTokens.s4)
+        .frame(minHeight: 34)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(DesignTokens.innerCardFill(increaseContrast: increaseContrast))
+            RoundedRectangle(cornerRadius: DesignTokens.nestedControlRadius, style: .continuous)
+                .fill(DesignTokens.rowSurfaceFill(increaseContrast: increaseContrast))
         )
+    }
+
+    @ViewBuilder
+    private func entryLeadingAccessory(_ entry: ClipboardEntry) -> some View {
+        if entry.kind == .image {
+            let thumbShape = RoundedRectangle(cornerRadius: DesignTokens.nestedThumbnailRadius, style: .continuous)
+            if let image = store.thumbnail(for: entry) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 26, height: 26)
+                    .clipShape(thumbShape)
+            } else {
+                ZStack {
+                    thumbShape.fill(Color.white.opacity(0.06))
+                    Image(systemName: "photo")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(entry.isPinned ? DesignTokens.focusAmber : DesignTokens.secondaryText)
+                }
+                .frame(width: 26, height: 26)
+            }
+        } else {
+            Image(systemName: entry.kind.systemImage)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(entry.isPinned ? DesignTokens.focusAmber : DesignTokens.secondaryText)
+                .frame(width: 26, height: 26)
+        }
     }
 }
