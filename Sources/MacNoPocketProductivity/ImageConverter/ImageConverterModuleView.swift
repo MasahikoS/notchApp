@@ -177,10 +177,12 @@ public struct ImageConverterModuleView: View {
 
                     HStack(spacing: DesignTokens.s8) {
                         Button(store.outputDirectory?.lastPathComponent ?? "元フォルダに別名保存") {
-                            store.outputDirectory = FileDialogHelper.pickFolder(
+                            if let picked = FileDialogHelper.pickFolder(
                                 shellState: shellState,
                                 title: "出力先フォルダを選択"
-                            )
+                            ) {
+                                store.outputDirectory = picked
+                            }
                         }
                         .buttonStyle(PocketToolbarButtonStyle(increaseContrast: increaseContrast))
 

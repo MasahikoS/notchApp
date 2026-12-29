@@ -94,6 +94,49 @@ enum LiveSystemCheckMain {
         )
         expect(nonMeeting == nil, "Returns nil when no meeting link is present")
 
+        // 2b. CalendarStore 42-day month grid & per-day lookup
+        log("STEP 2b: CalendarStore month grid & event lookup")
+        let calFailures: [String] = await MainActor.run {
+            var localFail: [String] = []
+            func expectLocal(_ cond: @autoclosure () -> Bool, _ msg: String) {
+                if !cond() {
+                    localFail.append(msg)
+                    log("FAIL: \(msg)")
+                } else {
+                    log("PASS: \(msg)")
+                }
+            }
+
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+            let feb2026 = cal.date(from: DateComponents(year: 2026, month: 2, day: 15)) ?? Date()
+            let dec2026 = cal.date(from: DateComponents(year: 2026, month: 12, day: 29)) ?? Date()
+            let febGrid = CalendarStore.monthGridDays(for: feb2026, calendar: cal)
+            let decGrid = CalendarStore.monthGridDays(for: dec2026, calendar: cal)
+            expectLocal(febGrid.count == 42 && cal.component(.weekday, from: febGrid[0]) == 1, "Feb 2026 grid has 42 dates starting on Sunday")
+            expectLocal(decGrid.count == 42 && cal.component(.weekday, from: decGrid[0]) == 1, "Dec 2026 grid has 42 dates starting on Sunday")
+
+            let dayA = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 10)) ?? dec2026
+            let dayB = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 15)) ?? dec2026
+            let emptyDay = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 9)) ?? dec2026
+            let store = CalendarStore(now: dec2026)
+            store.loadPreviewEvents(
+                [
+                    UpcomingCalendarEvent(id: "a1", title: "定例A", startDate: dayA, endDate: dayA.addingTimeInterval(3600)),
+                    UpcomingCalendarEvent(id: "b1", title: "レビューB", startDate: dayB, endDate: dayB.addingTimeInterval(1800))
+                ],
+                selectedDate: dayA,
+                displayedMonth: dec2026,
+                calendar: cal
+            )
+            expectLocal(store.hasEvents(on: dayA, calendar: cal) && store.hasEvents(on: dayB, calendar: cal), "CalendarStore marks event dates in eventDayKeys")
+            expectLocal(!store.hasEvents(on: emptyDay, calendar: cal), "CalendarStore leaves empty date without dot")
+            expectLocal(store.events(on: dayA, calendar: cal).map(\.id) == ["a1"], "CalendarStore events(on:) returns matching events for dayA")
+            expectLocal(store.events(on: emptyDay, calendar: cal).isEmpty, "CalendarStore events(on:) returns empty list for emptyDay")
+            return localFail
+        }
+        failures.append(contentsOf: calFailures)
+
         // 3. DevStatusParser validation (64KB cap, UTF-8, invalid JSON, valid payload)
         log("STEP 3: DevStatusParser & Unix Domain Socket")
         let validJSON = Data(#"{"state":"running","source":"Claude Code","title":"Build","message":"Compiling","progress":68}"#.utf8)

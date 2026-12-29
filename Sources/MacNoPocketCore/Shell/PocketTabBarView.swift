@@ -86,8 +86,10 @@ public struct PocketTabBarView: View {
                         )
                         .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
                     }
+                    .scrollDisabled(fitsWithoutScroll)
                     .frame(width: scrollWidth, height: DesignTokens.tabBarHeight)
                     .onChange(of: selectedTab) { _, newTab in
+                        guard !fitsWithoutScroll else { return }
                         withAnimation(MotionTokens.tabSwitch(reduceMotion: reduceMotion)) {
                             scrollProxy.scrollTo(newTab, anchor: .center)
                         }
@@ -140,14 +142,25 @@ public struct PocketTabBarView: View {
                 Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
                     .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? tab.accentColor : DesignTokens.secondaryText)
+                    .frame(width: 13, height: 13, alignment: .center)
 
-                Text(tab.shortTitle)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
-                    .lineLimit(1)
+                ZStack {
+                    Text(tab.shortTitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+
+                    Text(tab.shortTitle)
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
             .padding(.horizontal, DesignTokens.s8)
-            .padding(.vertical, DesignTokens.s4)
+            .frame(height: 24)
             .background {
                 ZStack {
                     if isSelected {

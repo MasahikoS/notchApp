@@ -47,6 +47,7 @@ public struct PocketExpandedShellView: View {
         let topSafeInset = geo.topSafeInset()
         let bodyHeight = geo.expandedBodyContentHeight()
         let sideInset = (geo.isNotched ? DesignTokens.expandedNotchShoulderRadius : 0) + DesignTokens.innerCardPadding
+        let innerCardWidth = max(200, cardSize.width - 2 * sideInset)
         let innerRadius = DesignTokens.concentricRadius(
             outer: DesignTokens.expandedOuterRadius,
             inset: DesignTokens.innerCardPadding
@@ -68,23 +69,21 @@ public struct PocketExpandedShellView: View {
                 onTogglePin: onTogglePin,
                 onOpenSettings: onOpenSettings
             )
-            .frame(height: DesignTokens.tabBarHeight)
-            .padding(.horizontal, sideInset)
+            .frame(width: innerCardWidth, height: DesignTokens.tabBarHeight, alignment: .center)
 
             Spacer()
                 .frame(height: DesignTokens.tabBarToCardSpacing)
 
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 tabBody(for: state.selectedTab)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(width: innerCardWidth, height: bodyHeight, alignment: .topLeading)
+                    .clipped()
                     .transition(.opacity)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: bodyHeight, alignment: .top)
+            .frame(width: innerCardWidth, height: bodyHeight, alignment: .topLeading)
             .clipped()
             .concentricCardSurface(increaseContrast: increaseContrast)
             .clipShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
-            .padding(.horizontal, sideInset)
             .animation(MotionTokens.contentFadeIn(reduceMotion: reduceMotion), value: state.selectedTab)
 
             Spacer()

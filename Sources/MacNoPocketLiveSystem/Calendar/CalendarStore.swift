@@ -53,6 +53,9 @@ public struct UpcomingCalendarEvent: Identifiable, Equatable, Sendable {
         if isAllDay {
             return "終日"
         }
+        if endDate <= now {
+            return "終了"
+        }
         if now >= startDate && now < endDate {
             let leftMin = max(1, Int(ceil(endDate.timeIntervalSince(now) / 60)))
             return "進行中・残り \(leftMin)分"
@@ -60,6 +63,15 @@ public struct UpcomingCalendarEvent: Identifiable, Equatable, Sendable {
         let delta = startDate.timeIntervalSince(now)
         if delta <= 0 {
             return "まもなく"
+        }
+        if delta > 24 * 3600 {
+            let calendar = Calendar.current
+            let startDay = calendar.startOfDay(for: startDate)
+            let todayStart = calendar.startOfDay(for: now)
+            let days = calendar.dateComponents([.day], from: todayStart, to: startDay).day ?? 0
+            if days == 1 { return "明日" }
+            if days > 1 { return "\(days)日後" }
+            return ""
         }
         let mins = Int(ceil(delta / 60))
         if mins < 60 {
@@ -75,9 +87,34 @@ public struct UpcomingCalendarEvent: Identifiable, Equatable, Sendable {
 
     public var timeRangeText: String {
         if isAllDay { return "終日" }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return "\(formatter.string(from: startDate))–\(formatter.string(from: endDate))"
+        let cal = Calendar.current
+        let start = cal.dateComponents([.hour, .minute], from: startDate)
+        let end = cal.dateComponents([.hour, .minute], from: endDate)
+        return String(
+            format: "%02d:%02d–%02d:%02d",
+            start.hour ?? 0, start.minute ?? 0,
+            end.hour ?? 0, end.minute ?? 0
+        )
+    }
+}
+
+/// Lightweight Sendable key uniquely identifying a local calendar date.
+public struct CalendarDayKey: Hashable, Sendable {
+    public let year: Int
+    public let month: Int
+    public let day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    public init(date: Date, calendar: Calendar = .current) {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        self.year = comps.year ?? 0
+        self.month = comps.month ?? 0
+        self.day = comps.day ?? 0
     }
 }
 
@@ -139,18 +176,26 @@ public enum CalendarMeetingLinkExtractor {
     }
 }
 
-/// EventKit calendar reader (Spec §2.9).
+/// EventKit calendar reader powering the 2-column month grid & agenda view (Spec §2.9).
 /// Never requests permission on launch — only inspects current authorization status until user explicitly clicks Allow.
 @Observable
 @MainActor
 public final class CalendarStore {
     public private(set) var authState: CalendarAuthState = .notDetermined
     public private(set) var upcomingEvents: [UpcomingCalendarEvent] = []
+    public private(set) var monthEvents: [UpcomingCalendarEvent] = []
+    public private(set) var eventDayKeys: Set<CalendarDayKey> = []
+    public var displayedMonth: Date
+    public var selectedDate: Date
     public private(set) var errorMessage: String?
 
     @ObservationIgnored private let eventStore = EKEventStore()
+    @ObservationIgnored private var isPreviewMode: Bool = false
 
-    public init() {
+    public init(now: Date = Date()) {
+        let cal = Calendar.current
+        self.displayedMonth = Self.startOfMonth(for: now, calendar: cal)
+        self.selectedDate = cal.startOfDay(for: now)
         refreshAuthorizationStatusOnly()
     }
 
@@ -158,12 +203,99 @@ public final class CalendarStore {
         upcomingEvents.first
     }
 
-    @ObservationIgnored private var isPreviewMode: Bool = false
+    // MARK: - Pure Testable Month Grid Helpers
 
-    public func loadPreviewEvents(_ events: [UpcomingCalendarEvent]) {
+    public static func startOfMonth(for date: Date, calendar: Calendar = .current) -> Date {
+        let comps = calendar.dateComponents([.year, .month], from: date)
+        return calendar.date(from: comps) ?? calendar.startOfDay(for: date)
+    }
+
+    /// Always returns exactly 42 consecutive dates (6 rows × 7 columns, Sunday-start)
+    /// so switching months never alters the calendar grid height.
+    public static func monthGridDays(for month: Date, calendar: Calendar = .current) -> [Date] {
+        let monthStart = startOfMonth(for: month, calendar: calendar)
+        let weekday = calendar.component(.weekday, from: monthStart) // 1 = Sunday
+        let leadingOffset = weekday - 1
+        guard let gridStart = calendar.date(byAdding: .day, value: -leadingOffset, to: monthStart) else {
+            return []
+        }
+        return (0..<42).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: gridStart)
+        }
+    }
+
+    public func hasEvents(on date: Date, calendar: Calendar = .current) -> Bool {
+        eventDayKeys.contains(CalendarDayKey(date: date, calendar: calendar))
+    }
+
+    public func events(on date: Date, calendar: Calendar = .current) -> [UpcomingCalendarEvent] {
+        let dayStart = calendar.startOfDay(for: date)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else {
+            return []
+        }
+        return monthEvents
+            .filter { event in
+                if event.isAllDay {
+                    return event.startDate < dayEnd && event.endDate >= dayStart
+                }
+                return event.startDate < dayEnd && event.endDate > dayStart
+            }
+            .sorted { lhs, rhs in
+                if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay && !rhs.isAllDay }
+                return lhs.startDate < rhs.startDate
+            }
+    }
+
+    // MARK: - Navigation
+
+    public func moveMonth(by delta: Int, calendar: Calendar = .current) {
+        if let updated = calendar.date(byAdding: .month, value: delta, to: displayedMonth) {
+            displayedMonth = Self.startOfMonth(for: updated, calendar: calendar)
+            if !isPreviewMode && authState == .authorized {
+                fetchEventsForDisplayedMonth()
+            }
+        }
+    }
+
+    public func selectDate(_ date: Date, calendar: Calendar = .current) {
+        let normalized = calendar.startOfDay(for: date)
+        selectedDate = normalized
+        let targetMonth = Self.startOfMonth(for: normalized, calendar: calendar)
+        if !calendar.isDate(targetMonth, equalTo: displayedMonth, toGranularity: .month) {
+            displayedMonth = targetMonth
+            if !isPreviewMode && authState == .authorized {
+                fetchEventsForDisplayedMonth()
+            }
+        }
+    }
+
+    public func jumpToToday(now: Date = Date(), calendar: Calendar = .current) {
+        selectedDate = calendar.startOfDay(for: now)
+        let targetMonth = Self.startOfMonth(for: now, calendar: calendar)
+        let monthChanged = !calendar.isDate(targetMonth, equalTo: displayedMonth, toGranularity: .month)
+        displayedMonth = targetMonth
+        if monthChanged && !isPreviewMode && authState == .authorized {
+            fetchEventsForDisplayedMonth(now: now)
+        }
+    }
+
+    // MARK: - Preview & EventKit Loading
+
+    public func loadPreviewEvents(
+        _ events: [UpcomingCalendarEvent],
+        selectedDate: Date? = nil,
+        displayedMonth: Date? = nil,
+        calendar: Calendar = .current
+    ) {
         isPreviewMode = true
         authState = .authorized
-        upcomingEvents = events
+        let targetSelected = selectedDate.map { calendar.startOfDay(for: $0) } ?? self.selectedDate
+        self.selectedDate = targetSelected
+        self.displayedMonth = displayedMonth.map { Self.startOfMonth(for: $0, calendar: calendar) }
+            ?? Self.startOfMonth(for: targetSelected, calendar: calendar)
+        self.upcomingEvents = events
+        self.monthEvents = events
+        self.eventDayKeys = Self.buildDayKeys(for: events, calendar: calendar)
         errorMessage = nil
     }
 
@@ -193,7 +325,7 @@ public final class CalendarStore {
             eventStore.reset()
             refreshAuthorizationStatusOnly()
             if granted || authState == .authorized {
-                fetchUpcomingEvents()
+                fetchEventsForDisplayedMonth()
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -207,20 +339,32 @@ public final class CalendarStore {
     }
 
     public func fetchUpcomingEvents(now: Date = Date()) {
+        fetchEventsForDisplayedMonth(now: now)
+    }
+
+    public func fetchEventsForDisplayedMonth(now: Date = Date()) {
         guard !isPreviewMode else { return }
         refreshAuthorizationStatusOnly()
         guard authState == .authorized else {
             upcomingEvents = []
+            monthEvents = []
+            eventDayKeys = []
             return
         }
 
-        let end = Calendar.current.date(byAdding: .hour, value: 36, to: now) ?? now.addingTimeInterval(36 * 3600)
-        let predicate = eventStore.predicateForEvents(withStart: now.addingTimeInterval(-3600), end: end, calendars: nil)
+        let cal = Calendar.current
+        let gridDays = Self.monthGridDays(for: displayedMonth, calendar: cal)
+        guard let rangeStart = gridDays.first,
+              let lastGridDay = gridDays.last,
+              let rangeEnd = cal.date(byAdding: .day, value: 1, to: lastGridDay) else {
+            return
+        }
+
+        let predicate = eventStore.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: nil)
         let ekEvents = eventStore.events(matching: predicate)
-            .filter { $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
 
-        upcomingEvents = ekEvents.prefix(5).map { event in
+        let mapped: [UpcomingCalendarEvent] = ekEvents.map { event in
             let meetingURL = CalendarMeetingLinkExtractor.extractMeetingURL(
                 eventURL: event.url,
                 location: event.location,
@@ -237,6 +381,32 @@ public final class CalendarStore {
                 meetingURL: meetingURL
             )
         }
+
+        monthEvents = mapped
+        eventDayKeys = Self.buildDayKeys(for: mapped, calendar: cal)
+
+        let upcomingEnd = cal.date(byAdding: .hour, value: 36, to: now) ?? now.addingTimeInterval(36 * 3600)
+        upcomingEvents = mapped
+            .filter { $0.endDate > now && $0.startDate <= upcomingEnd }
+            .prefix(5)
+            .map { $0 }
+    }
+
+    private static func buildDayKeys(for events: [UpcomingCalendarEvent], calendar: Calendar) -> Set<CalendarDayKey> {
+        var keys = Set<CalendarDayKey>()
+        for event in events {
+            var cursor = calendar.startOfDay(for: event.startDate)
+            let lastMoment = event.isAllDay ? event.endDate : event.endDate.addingTimeInterval(-1)
+            let endDay = calendar.startOfDay(for: max(event.startDate, lastMoment))
+            var safety = 0
+            while cursor <= endDay && safety < 62 {
+                keys.insert(CalendarDayKey(date: cursor, calendar: calendar))
+                guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+                cursor = next
+                safety += 1
+            }
+        }
+        return keys
     }
 
     public func openMeetingURL(_ url: URL) {

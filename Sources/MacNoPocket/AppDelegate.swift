@@ -194,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     store: productivity.clipboard,
                     shellState: shellState,
                     increaseContrast: increaseContrast,
+                    onForcePreviewHaptic: { productivity.triggerForcePreviewHaptic() },
                     onFeedback: { productivity.triggerFeedback() }
                 )
             )

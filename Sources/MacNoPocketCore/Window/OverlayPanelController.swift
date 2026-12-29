@@ -146,6 +146,7 @@ public final class OverlayPanelController {
         case click
         case drag
         case menu
+        case modalRestore
     }
 
     public enum CollapseReason {
@@ -214,6 +215,7 @@ public final class OverlayPanelController {
             slots: slots
         )
         self.hostingView = NSHostingView(rootView: rootView)
+        self.hostingView.sizingOptions = []
         self.hostingView.translatesAutoresizingMaskIntoConstraints = false
 
         containerView.addSubview(hostingView)
@@ -427,9 +429,65 @@ public final class OverlayPanelController {
         }
     }
 
+    /// Temporarily hides the overlay panel completely so NSOpenPanel / NSSavePanel stays unobstructed.
+    public func suspendForModalPanel() -> Bool {
+        let wasExpanded = shellState.isExpanded
+        shellState.isSuspendedForModalPanel = true
+        cancelHoverTasks()
+        transitionStageTask?.cancel()
+        transitionStageTask = nil
+        shellHideTask?.cancel()
+        shellHideTask = nil
+        removeExpandedMonitors()
+
+        panel.ignoresMouseEvents = true
+        panel.allowsKeyFocus = false
+        panel.resignKey()
+        panel.orderOut(nil)
+
+        shellState.isExpanded = false
+        shellState.isExpandingMotion = false
+        shellState.isContentVisible = false
+        shellState.isShellExpanded = false
+        shellState.isShellVisible = false
+
+        if wasExpanded {
+            onExpandedChanged?(false)
+        }
+        return wasExpanded
+    }
+
+    /// Brings the overlay panel back after NSOpenPanel / NSSavePanel completes or cancels.
+    public func resumeAfterModalPanel(restoreExpanded: Bool, targetTab: PocketTab? = nil) {
+        shellState.isSuspendedForModalPanel = false
+        panel.ignoresMouseEvents = true
+        panel.orderFrontRegardless()
+        if !isSystemAsleep {
+            installPointerMonitors()
+        }
+
+        if restoreExpanded {
+            if let targetTab, shellState.visibleTabs.contains(targetTab) {
+                shellState.selectedTab = targetTab
+            }
+            expand(reason: .modalRestore)
+        }
+    }
+
     private func wireContainerAndObservers() {
         panel.onEscapePressed = { [weak self] in
-            self?.collapse(reason: .escape, force: true)
+            guard let self else { return }
+            if self.shellState.onEscapeKeyPressed?() == true {
+                return
+            }
+            self.collapse(reason: .escape, force: true)
+        }
+
+        shellState.onBeginModalPanelSuspension = { [weak self] in
+            self?.suspendForModalPanel() ?? false
+        }
+        shellState.onEndModalPanelSuspension = { [weak self] restoreExpanded, targetTab in
+            self?.resumeAfterModalPanel(restoreExpanded: restoreExpanded, targetTab: targetTab)
         }
 
         containerView.activeHitPathProvider = { [weak self] bounds, isFlipped in
@@ -442,7 +500,7 @@ public final class OverlayPanelController {
         }
 
         containerView.onDragEntered = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.shellState.isSuspendedForModalPanel else { return }
             self.shellState.isDraggingOverPanel = true
             self.expand(reason: .drag)
         }
@@ -547,6 +605,8 @@ public final class OverlayPanelController {
     }
 
     private func handlePointerEvent(isDragging: Bool, isLeftClick: Bool) {
+        guard !shellState.isSuspendedForModalPanel else { return }
+
         let mouse = NSEvent.mouseLocation
 
         if !shellState.isExpanded && preferences.displaySelectionMode == .activeCursor {
@@ -605,7 +665,7 @@ public final class OverlayPanelController {
                 let delayNanos = UInt64(preferences.hoverOpenDelay * 1_000_000_000)
                 hoverOpenTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .nanoseconds(delayNanos), clock: .continuous)
-                    guard !Task.isCancelled, let self, !self.shellState.isExpanded else { return }
+                    guard !Task.isCancelled, let self, !self.shellState.isExpanded, !self.shellState.isSuspendedForModalPanel else { return }
                     self.hoverOpenTask = nil
                     let currentMouse = NSEvent.mouseLocation
                     if self.shellState.geometry.collapsedGlobalHitRect(tolerance: 1.0).contains(currentMouse) {
@@ -672,13 +732,22 @@ public final class OverlayPanelController {
         hasCommand: Bool,
         charactersIgnoringModifiers: String?
     ) -> Bool {
-        if keyCode == 53 { // Escape
+        if keyCode == 53 { // Escape: close inline preview first before collapsing panel.
+            if shellState.onEscapeKeyPressed?() == true {
+                return true
+            }
             collapse(reason: .escape, force: true)
             return true
         }
 
         if isFirstResponderTextEditing() {
             return false
+        }
+
+        if keyCode == 49 && !hasCommand { // Space: toggle inline preview when active tab supports it.
+            if shellState.onSpaceKeyPressed?() == true {
+                return true
+            }
         }
 
         if hasCommand,

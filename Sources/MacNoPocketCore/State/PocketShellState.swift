@@ -174,8 +174,14 @@ public final class PocketShellState {
     public var isTextInputActive: Bool = false
     public var isPopoverOrMenuPresented: Bool = false
     public var isDraggingOverPanel: Bool = false
+    public var isInlinePreviewPresented: Bool = false
+    public var isSuspendedForModalPanel: Bool = false
     public var geometry: NotchDisplayGeometry
     @ObservationIgnored public var onTabChanged: ((PocketTab) -> Void)?
+    @ObservationIgnored public var onBeginModalPanelSuspension: (() -> Bool)?
+    @ObservationIgnored public var onEndModalPanelSuspension: ((Bool, PocketTab?) -> Void)?
+    @ObservationIgnored public var onSpaceKeyPressed: (() -> Bool)?
+    @ObservationIgnored public var onEscapeKeyPressed: (() -> Bool)?
 
     public init(
         geometry: NotchDisplayGeometry,
@@ -196,9 +202,9 @@ public final class PocketShellState {
         isContentVisible = expanded
     }
 
-    /// Spec §1.4: Never auto-collapse while pinned, editing text, presenting menus/popovers, or dragging files.
+    /// Spec §1.4: Never auto-collapse while pinned, editing text, presenting menus/popovers, dragging files, or previewing inline.
     public var shouldPreventAutoCollapse: Bool {
-        isPinned || isTextInputActive || isPopoverOrMenuPresented || isDraggingOverPanel
+        isPinned || isTextInputActive || isPopoverOrMenuPresented || isDraggingOverPanel || isInlinePreviewPresented
     }
 
     public func selectNextTab() {

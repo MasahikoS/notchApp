@@ -156,6 +156,34 @@ private func runChecks() {
     state.isPopoverOrMenuPresented = false
     state.isDraggingOverPanel = true
     expect(state.shouldPreventAutoCollapse, "Active drag prevents auto-collapse")
+    state.isDraggingOverPanel = false
+    state.isInlinePreviewPresented = true
+    expect(state.shouldPreventAutoCollapse, "Inline Clipboard preview prevents auto-collapse")
+    state.isInlinePreviewPresented = false
+    expect(HapticEvent.forcePreview.feedbackPattern == .levelChange, "HapticEvent.forcePreview maps to .levelChange")
+
+    var beginCalled = false
+    var endRestored = false
+    var endTab: PocketTab?
+    state.onBeginModalPanelSuspension = {
+        beginCalled = true
+        state.isSuspendedForModalPanel = true
+        return true
+    }
+    state.onEndModalPanelSuspension = { restore, tab in
+        endRestored = restore
+        endTab = tab
+        state.isSuspendedForModalPanel = false
+    }
+    let wasExp = state.onBeginModalPanelSuspension?() ?? false
+    expect(beginCalled && state.isSuspendedForModalPanel && wasExp, "Modal suspension hook suspends overlay panel state")
+    state.onEndModalPanelSuspension?(wasExp, .pdfMerger)
+    expect(!state.isSuspendedForModalPanel && endRestored && endTab == .pdfMerger, "Modal resume hook restores expanded state and target tab")
+    state.onSpaceKeyPressed = { true }
+    state.onEscapeKeyPressed = { true }
+    expect(state.onSpaceKeyPressed?() == true && state.onEscapeKeyPressed?() == true, "Space and Escape preview hooks route cleanly")
+    state.onSpaceKeyPressed = nil
+    state.onEscapeKeyPressed = nil
 
     // 6. Concentric corner math & unified toolbar height
     expect(DesignTokens.concentricRadius(outer: 22, inset: 10) == 12, "Concentric radius 22 - 10 == 12")

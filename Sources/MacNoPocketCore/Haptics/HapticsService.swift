@@ -6,6 +6,7 @@ public enum HapticEvent: Sendable {
     case hoverEnter
     case dropSuccess
     case stateChange
+    case forcePreview
     case timerCompleted
 
     public var feedbackPattern: NSHapticFeedbackManager.FeedbackPattern {
@@ -14,7 +15,7 @@ public enum HapticEvent: Sendable {
             return .generic
         case .dropSuccess:
             return .alignment
-        case .stateChange:
+        case .stateChange, .forcePreview:
             return .levelChange
         case .timerCompleted:
             return .alignment

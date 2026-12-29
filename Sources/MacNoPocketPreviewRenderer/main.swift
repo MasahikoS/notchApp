@@ -409,7 +409,7 @@ private enum PreviewRenderer {
             populateImages: false
         )
 
-        // 08: Clipboard
+        // 08: Clipboard list, 08b: Image Force Touch/inline preview, 08c: Long text inline preview
         try renderTabScene(
             filename: "08_clipboard.png",
             geometry: notchedGeo,
@@ -427,7 +427,47 @@ private enum PreviewRenderer {
             clipboardThumbData: screenshotThumbData,
             albumArtPNG: wideAlbumArtPNG,
             outputDir: outputDir,
-            badge: "08 履歴（実画像サムネイル・解像度・等幅時刻・枠線なしコピー）"
+            badge: "08 履歴（実画像サムネイル・解像度・等幅時刻・強押し／Space プレビュー対応）"
+        )
+        try renderTabScene(
+            filename: "08b_clipboard_preview_image.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .clipboard,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-08b-clip-img",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "08b 履歴 ノッチ内画像プレビュー（scaledToFit 無欠損・固定枠内）",
+            clipboardPreviewMode: .image
+        )
+        try renderTabScene(
+            filename: "08c_clipboard_preview_text.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .clipboard,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-08c-clip-txt",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "08c 履歴 ノッチ内長文プレビュー（スクロール・テキスト選択対応）",
+            clipboardPreviewMode: .text
         )
 
         // 09 & 10: Snippets list (9 items) and editor
@@ -477,7 +517,7 @@ private enum PreviewRenderer {
         let optInTabs: [(filename: String, tab: PocketTab, badge: String, enableWeatherPreview: Bool)] = [
             ("11_ocr.png", .ocr, "11 OCR（フォーカス時のみ枠線・純黒一体シェル）", false),
             ("12_focus.png", .focus, "12 集中ポモドーロ（控えめフェーズ・枠線なし操作）", false),
-            ("13_calendar.png", .calendar, "13 カレンダー（36pt 固定ツールバー・内部 ScrollView）", false),
+            ("13_calendar.png", .calendar, "13 カレンダー（2 カラム：月グリッド＆選択日予定リスト）", false),
             ("14_dev_status.png", .devStatus, "14 開発連携 AI / IDE（枠線なしトーン面カード）", false),
             ("15_system.png", .system, "15 システム・音声出力（細身音量スライダー・84%）", false),
             ("16_voice.png", .voice, "16 音声・翻訳（控えめ言語チップ・枠線なしコピー）", false),
@@ -506,7 +546,13 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 23 preview PNGs rendered successfully.")
+        print("All 25 preview PNGs rendered successfully.")
+    }
+
+    private enum ClipboardPreviewMode {
+        case none
+        case image
+        case text
     }
 
     private static func renderTabScene(
@@ -533,7 +579,8 @@ private enum PreviewRenderer {
         shelfViewMode: ShelfViewMode = .list,
         populateShelf: Bool = true,
         populatePDF: Bool = true,
-        populateImages: Bool = true
+        populateImages: Bool = true,
+        clipboardPreviewMode: ClipboardPreviewMode = .none
     ) throws {
         let state = PocketShellState(geometry: geometry, visibleTabs: visibleTabs)
         state.selectedTab = selectedTab
@@ -553,7 +600,8 @@ private enum PreviewRenderer {
             shelfViewMode: shelfViewMode,
             populateShelf: populateShelf,
             populatePDF: populatePDF,
-            populateImages: populateImages
+            populateImages: populateImages,
+            includeLongClipboardText: clipboardPreviewMode == .text
         )
         let live = makeSampleLiveCoordinator(shellState: state, albumArtPNG: albumArtPNG)
         if enableWeatherPreview {
@@ -572,12 +620,24 @@ private enum PreviewRenderer {
             )
         }
 
+        let previewEntryID: UUID? = {
+            switch clipboardPreviewMode {
+            case .none:
+                return nil
+            case .image:
+                return prod.clipboard.entries.first(where: { $0.kind == .image })?.id
+            case .text:
+                return prod.clipboard.entries.first(where: { $0.kind == .text && ($0.textContent?.count ?? 0) > 80 })?.id
+            }
+        }()
+
         let slots = makeSlots(
             productivity: prod,
             liveSystem: live,
             shellState: state,
             increaseContrast: increaseContrast,
-            snippetsInitiallyEditing: snippetsInitiallyEditing
+            snippetsInitiallyEditing: snippetsInitiallyEditing,
+            clipboardPreviewEntryID: previewEntryID
         )
 
         try renderPNG(
@@ -811,28 +871,73 @@ private enum PreviewRenderer {
         )
 
         let now = Date()
-        live.calendar.loadPreviewEvents([
-            UpcomingCalendarEvent(
-                id: "evt-1",
-                title: "デザインレビュー（Dynamic Island）",
-                startDate: now.addingTimeInterval(15 * 60),
-                endDate: now.addingTimeInterval(60 * 60),
-                isAllDay: false,
-                calendarName: "仕事",
-                location: "Zoom",
-                meetingURL: URL(string: "https://zoom.us/j/1234567890")
-            ),
-            UpcomingCalendarEvent(
-                id: "evt-2",
-                title: "Swift 6.3 ビルド確認 MTG",
-                startDate: now.addingTimeInterval(135 * 60),
-                endDate: now.addingTimeInterval(180 * 60),
-                isAllDay: false,
-                calendarName: "開発",
-                location: "Google Meet",
-                meetingURL: URL(string: "https://meet.google.com/abc-defg-hij")
-            )
-        ])
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: now)
+        let todayDay = calendar.component(.day, from: now)
+        let offsetA = todayDay <= 20 ? 2 : -2
+        let offsetB = todayDay <= 20 ? 5 : -5
+        let offsetC = todayDay >= 10 ? -6 : 9
+        let otherDayA = calendar.date(byAdding: .day, value: offsetA, to: todayStart) ?? now
+        let otherDayB = calendar.date(byAdding: .day, value: offsetB, to: todayStart) ?? now
+        let otherDayC = calendar.date(byAdding: .day, value: offsetC, to: todayStart) ?? now
+
+        live.calendar.loadPreviewEvents(
+            [
+                UpcomingCalendarEvent(
+                    id: "evt-1",
+                    title: "デザインレビュー（Dynamic Island）",
+                    startDate: now.addingTimeInterval(15 * 60),
+                    endDate: now.addingTimeInterval(60 * 60),
+                    isAllDay: false,
+                    calendarName: "仕事",
+                    location: "Zoom",
+                    meetingURL: URL(string: "https://zoom.us/j/1234567890")
+                ),
+                UpcomingCalendarEvent(
+                    id: "evt-2",
+                    title: "Swift 6.3 ビルド確認 MTG",
+                    startDate: now.addingTimeInterval(135 * 60),
+                    endDate: now.addingTimeInterval(180 * 60),
+                    isAllDay: false,
+                    calendarName: "開発",
+                    location: "Google Meet",
+                    meetingURL: URL(string: "https://meet.google.com/abc-defg-hij")
+                ),
+                UpcomingCalendarEvent(
+                    id: "evt-3",
+                    title: "UI 実機テスト振り返り",
+                    startDate: otherDayA.addingTimeInterval(11 * 3600),
+                    endDate: otherDayA.addingTimeInterval(12 * 3600),
+                    isAllDay: false,
+                    calendarName: "仕事",
+                    location: "会議室 B",
+                    meetingURL: nil
+                ),
+                UpcomingCalendarEvent(
+                    id: "evt-4",
+                    title: "リリース判定チェック",
+                    startDate: otherDayB.addingTimeInterval(15 * 3600),
+                    endDate: otherDayB.addingTimeInterval(16 * 3600),
+                    isAllDay: false,
+                    calendarName: "開発",
+                    location: "Zoom",
+                    meetingURL: URL(string: "https://zoom.us/j/9876543210")
+                ),
+                UpcomingCalendarEvent(
+                    id: "evt-5",
+                    title: "スプリント計画",
+                    startDate: otherDayC.addingTimeInterval(10 * 3600),
+                    endDate: otherDayC.addingTimeInterval(11 * 3600),
+                    isAllDay: false,
+                    calendarName: "仕事",
+                    location: "Google Meet",
+                    meetingURL: URL(string: "https://meet.google.com/xyz-uvwx-rst")
+                )
+            ],
+            selectedDate: now,
+            displayedMonth: now,
+            calendar: calendar
+        )
 
         live.devStatus.ingest(
             DevStatusEvent(
@@ -884,7 +989,8 @@ private enum PreviewRenderer {
         shelfViewMode: ShelfViewMode,
         populateShelf: Bool,
         populatePDF: Bool,
-        populateImages: Bool
+        populateImages: Bool,
+        includeLongClipboardText: Bool = false
     ) -> ProductivityCoordinator {
         let coordinator = ProductivityCoordinator(
             shellState: shellState,
@@ -925,6 +1031,20 @@ private enum PreviewRenderer {
         coordinator.clipboard.insertManualEntry(
             ClipboardEntry(kind: .text, textContent: "お世話になっております。明日の 10:00 より仕様レビューをお願いいたします。", createdAt: now.addingTimeInterval(-60), isPinned: false)
         )
+        if includeLongClipboardText {
+            let longText = """
+            【Macのポケット Stage 8 リリース確認メモ】
+            1. クリップボード履歴でトラックパッド強押し（Force Touch: event.stage == 2）中のみノッチ内で拡大プレビューを表示し、離脱・mouseUp・mouseExited で即時クローズします。
+            2. 非 Force Touch 環境では行選択＋Space キー、または目のアイコンの長押し（タップで固定表示）でも同一プレビューを確認できます。
+            3. カレンダーは固定カード内に 2 カラム構成（左：6×7 月グリッド、右：選択日予定リスト）で収まり、予定のある日に小さなドットを表示します。
+            4. タブボタンのレイアウト幅を予約（固定アイコン枠＋非表示 Semibold テキスト）し、選択切替時の左右ブレを抑制しました。
+            5. NSOpenPanel / NSSavePanel 表示中はオーバーレイを一時非表示にし、完了・キャンセル後に元のタブを復帰します。
+            6. 実機未検証項目：Force Touch の押し心地・Space 長押し感触・ファイルダイアログ重なり動作・EventKit 月間取得。
+            """
+            coordinator.clipboard.insertManualEntry(
+                ClipboardEntry(kind: .text, textContent: longText, createdAt: now.addingTimeInterval(-30), isPinned: false)
+            )
+        }
         coordinator.clipboard.insertManualEntry(
             ClipboardEntry(kind: .text, textContent: "https://developer.apple.com/documentation/vision", createdAt: now.addingTimeInterval(-10), isPinned: true)
         )
@@ -980,7 +1100,8 @@ private enum PreviewRenderer {
         liveSystem: LiveSystemCoordinator,
         shellState: PocketShellState,
         increaseContrast: Bool,
-        snippetsInitiallyEditing: Bool
+        snippetsInitiallyEditing: Bool,
+        clipboardPreviewEntryID: UUID? = nil
     ) -> PocketModuleSlots {
         PocketModuleSlots(
             contentForTab: { tab in
@@ -1031,6 +1152,7 @@ private enum PreviewRenderer {
                             store: productivity.clipboard,
                             shellState: shellState,
                             increaseContrast: increaseContrast,
+                            initialPreviewEntryID: clipboardPreviewEntryID,
                             onFeedback: {}
                         )
                     )

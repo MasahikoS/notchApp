@@ -291,6 +291,64 @@ public final class ClipboardStore {
         }
     }
 
+    /// Loads the full-resolution image for expanded in-notch preview, falling back to cached thumbnail.
+    public func fullImage(for entry: ClipboardEntry) -> NSImage? {
+        guard entry.kind == .image else { return nil }
+        if let url = imageURL(for: entry), let full = NSImage(contentsOf: url) {
+            return full
+        }
+        return thumbnail(for: entry)
+    }
+
+    public struct ClipboardFilePreviewInfo: Identifiable {
+        public let id: String
+        public let path: String
+        public let displayName: String
+        public let displayPath: String
+        public let sizeText: String
+        public let exists: Bool
+        public let icon: NSImage
+    }
+
+    /// Resolves icon/thumbnail, file name, formatted size, and abbreviated path for `.file` previews.
+    public func filePreviewInfo(for path: String) -> ClipboardFilePreviewInfo {
+        let url = URL(fileURLWithPath: path)
+        let fm = FileManager.default
+        let exists = fm.fileExists(atPath: path)
+        let sizeText: String = {
+            guard exists,
+                  let attrs = try? fm.attributesOfItem(atPath: path),
+                  let bytes = attrs[.size] as? Int64 else {
+                return exists ? "—" : "元ファイルなし"
+            }
+            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }()
+
+        let icon: NSImage = {
+            if exists, let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 96
+                ]
+                if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                    return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                }
+            }
+            return NSWorkspace.shared.icon(forFile: path)
+        }()
+
+        return ClipboardFilePreviewInfo(
+            id: path,
+            path: path,
+            displayName: url.lastPathComponent,
+            displayPath: (path as NSString).abbreviatingWithTildeInPath,
+            sizeText: sizeText,
+            exists: exists,
+            icon: icon
+        )
+    }
+
     public func copyToPasteboard(_ entry: ClipboardEntry) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

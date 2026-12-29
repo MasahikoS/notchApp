@@ -44,6 +44,10 @@ public final class ProductivityCoordinator {
         haptics.trigger(.dropSuccess)
     }
 
+    public func triggerForcePreviewHaptic() {
+        haptics.trigger(.forcePreview)
+    }
+
     public func handleDroppedFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         switch shellState.selectedTab {
