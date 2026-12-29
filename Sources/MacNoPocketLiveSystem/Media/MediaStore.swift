@@ -21,9 +21,10 @@ public final class MediaStore {
     @ObservationIgnored private var cachedArtworkData: Data?
     @ObservationIgnored nonisolated(unsafe) private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var isPanelActive: Bool = false
+    @ObservationIgnored private var isMediaTabRelevant: Bool = true
     @ObservationIgnored private var isScreenAsleep: Bool = false
-    @ObservationIgnored nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
-    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
+    @ObservationIgnored nonisolated(unsafe) private var powerStateObserver: NSObjectProtocol?
 
     public init() {
         installSleepObservers()
@@ -31,11 +32,12 @@ public final class MediaStore {
 
     deinit {
         pollTask?.cancel()
-        if let sleepObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            wsCenter.removeObserver(observer)
         }
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        if let powerStateObserver {
+            NotificationCenter.default.removeObserver(powerStateObserver)
         }
     }
 
@@ -59,9 +61,12 @@ public final class MediaStore {
         onStatusChanged?(track.isPlaying, track.title)
     }
 
-    public func setPanelVisible(_ visible: Bool) {
+    public func setPanelVisible(_ visible: Bool, selectedTab: PocketTab = .pocket) {
+        let wasRelevant = isPanelActive && isMediaTabRelevant
         isPanelActive = visible
-        if visible {
+        isMediaTabRelevant = (selectedTab == .pocket || selectedTab == .media)
+        let nowRelevant = isPanelActive && isMediaTabRelevant
+        if nowRelevant && !wasRelevant {
             refreshOutputDevices()
         }
         updatePollingTask()
@@ -270,36 +275,65 @@ public final class MediaStore {
         pollTask?.cancel()
         pollTask = nil
 
-        // Strictly zero background polling when collapsed, asleep, or not opted in.
-        guard hasUserRequestedConnection, isPanelActive, !isScreenAsleep else { return }
+        // Strictly zero background polling when collapsed, on unrelated tabs, asleep/locked, or not opted in.
+        guard !isPreviewMode, hasUserRequestedConnection, isPanelActive, isMediaTabRelevant, !isScreenAsleep else {
+            return
+        }
 
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                await self?.refreshNow()
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard let self else { break }
+                await self.refreshNow()
+                guard !Task.isCancelled else { break }
+                let isPlaying = self.track?.isPlaying ?? false
+                let sleepSpec = PowerEfficiencyMonitor.coalescedSleepParameters(
+                    normalSeconds: isPlaying ? 3.0 : 6.0,
+                    lowPowerSeconds: isPlaying ? 5.0 : 10.0,
+                    normalToleranceRatio: 0.25
+                )
+                try? await Task.sleep(for: sleepSpec.duration, tolerance: sleepSpec.tolerance, clock: .continuous)
             }
         }
     }
 
     private func installSleepObservers() {
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidSleepNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.isScreenAsleep = true
-                self?.updatePollingTask()
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let suspendNames: [Notification.Name] = [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ]
+        for name in suspendNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = true
+                    self?.updatePollingTask()
+                }
             }
+            workspaceObservers.append(token)
         }
 
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidWakeNotification,
+        let resumeNames: [Notification.Name] = [
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in resumeNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = false
+                    self?.updatePollingTask()
+                }
+            }
+            workspaceObservers.append(token)
+        }
+
+        powerStateObserver = NotificationCenter.default.addObserver(
+            forName: Notification.Name.NSProcessInfoPowerStateDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.isScreenAsleep = false
                 self?.updatePollingTask()
             }
         }

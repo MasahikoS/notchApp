@@ -154,6 +154,7 @@ public final class OverlayPanelController {
     public var onOpenSettings: (() -> Void)?
     public var onFilesDropped: (([URL]) -> Void)?
     public var onExpandedChanged: ((Bool) -> Void)?
+    public var onSelectedTabChanged: ((PocketTab) -> Void)?
 
     private let containerView: InteractiveTrackingContainerView
     private let hostingView: NSHostingView<PocketRootView>
@@ -165,7 +166,7 @@ public final class OverlayPanelController {
 
     nonisolated(unsafe) private var outsideClickMonitor: Any?
     nonisolated(unsafe) private var localKeyMonitor: Any?
-    nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var sleepObservers: [NSObjectProtocol] = []
 
     public init(
         shellState: PocketShellState,
@@ -252,8 +253,9 @@ public final class OverlayPanelController {
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
         }
-        if let sleepObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for observer in sleepObservers {
+            wsCenter.removeObserver(observer)
         }
     }
 
@@ -396,18 +398,24 @@ public final class OverlayPanelController {
             self.applyFrame(expanded: self.shellState.isExpanded)
         }
 
-        shellState.onTabChanged = { [weak self] _ in
+        shellState.onTabChanged = { [weak self] tab in
             self?.resizePanelForTabChange()
+            self?.onSelectedTabChanged?(tab)
         }
 
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidSleepNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.collapse(reason: .sleep, force: true)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let collapseNotifications: [Notification.Name] = [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ]
+        for name in collapseNotifications {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.collapse(reason: .sleep, force: true)
+                }
             }
+            sleepObservers.append(token)
         }
     }
 

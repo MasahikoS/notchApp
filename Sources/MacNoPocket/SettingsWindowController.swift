@@ -12,10 +12,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let geometryProvider: NotchGeometryProvider
     private let haptics: HapticsService
     private let accessibility: AccessibilityMonitor
+    private let powerMonitor: PowerEfficiencyMonitor
     private let clipboardStore: ClipboardStore
     private let focusStore: FocusStore
     private let calendarStore: CalendarStore
     private let devStatusStore: DevStatusStore
+    private let weatherStore: WeatherStore
 
     private var window: NSWindow?
 
@@ -25,20 +27,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         geometryProvider: NotchGeometryProvider,
         haptics: HapticsService,
         accessibility: AccessibilityMonitor,
+        powerMonitor: PowerEfficiencyMonitor,
         clipboardStore: ClipboardStore,
         focusStore: FocusStore,
         calendarStore: CalendarStore,
-        devStatusStore: DevStatusStore
+        devStatusStore: DevStatusStore,
+        weatherStore: WeatherStore
     ) {
         self.preferences = preferences
         self.shellState = shellState
         self.geometryProvider = geometryProvider
         self.haptics = haptics
         self.accessibility = accessibility
+        self.powerMonitor = powerMonitor
         self.clipboardStore = clipboardStore
         self.focusStore = focusStore
         self.calendarStore = calendarStore
         self.devStatusStore = devStatusStore
+        self.weatherStore = weatherStore
         super.init()
     }
 
@@ -55,15 +61,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             geometryProvider: geometryProvider,
             haptics: haptics,
             accessibility: accessibility,
+            powerMonitor: powerMonitor,
             clipboardStore: clipboardStore,
             focusStore: focusStore,
             calendarStore: calendarStore,
-            devStatusStore: devStatusStore
+            devStatusStore: devStatusStore,
+            weatherStore: weatherStore
         )
 
         let hosting = NSHostingView(rootView: contentView)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -92,10 +100,12 @@ private struct CoreSettingsView: View {
     let geometryProvider: NotchGeometryProvider
     let haptics: HapticsService
     let accessibility: AccessibilityMonitor
+    let powerMonitor: PowerEfficiencyMonitor
     @Bindable var clipboardStore: ClipboardStore
     @Bindable var focusStore: FocusStore
     @Bindable var calendarStore: CalendarStore
     @Bindable var devStatusStore: DevStatusStore
+    @Bindable var weatherStore: WeatherStore
 
     @State private var newExcludedBundleID: String = ""
 
@@ -209,6 +219,42 @@ private struct CoreSettingsView: View {
                 }
             }
 
+            Section("天気（任意・初期 OFF / 外部通信ゼロ）") {
+                Toggle("天気を表示する（集中タブ上部）", isOn: $weatherStore.settings.isEnabled)
+
+                if weatherStore.settings.isEnabled {
+                    HStack {
+                        TextField("地域名（例: 東京 / Osaka / Sapporo）", text: $weatherStore.settings.locationQuery)
+                            .textFieldStyle(.roundedBorder)
+                        Button("更新") {
+                            Task { await weatherStore.refreshIfNeeded(force: true) }
+                        }
+                        .disabled(weatherStore.settings.trimmedLocationQuery.isEmpty || weatherStore.isLoading)
+                    }
+
+                    if let snap = weatherStore.snapshot {
+                        HStack(spacing: 6) {
+                            Image(systemName: snap.systemImage)
+                                .foregroundStyle(.cyan)
+                            Text("\(snap.locationName): \(snap.formattedTemperature)（\(snap.conditionDescription)）")
+                                .font(.caption)
+                            Spacer()
+                            Text("最終更新 \(snap.formattedUpdateTime)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let error = weatherStore.errorMessage {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                Text("初期状態は完全 OFF です。有効化して地域名を指定した場合のみ、展開時または手動更新時に Open-Meteo HTTPS API から取得します（30分キャッシュ・閉状態でのバックグラウンド通信なし・位置情報権限不要）。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("ローカル AI / IDE 連携 & 権限状態") {
                 LabeledContent("Unix Socket（0600）") {
                     Text(devStatusStore.isListening ? "待受中" : "停止")
@@ -222,6 +268,13 @@ private struct CoreSettingsView: View {
                 LabeledContent("カレンダー権限") {
                     Text(calendarStore.authState.localizedLabel)
                         .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    permissionSettingsButton("カレンダー", anchor: "Privacy_Calendars")
+                    permissionSettingsButton("オートメーション", anchor: "Privacy_Automation")
+                    permissionSettingsButton("マイク", anchor: "Privacy_Microphone")
+                    permissionSettingsButton("音声認識", anchor: "Privacy_SpeechRecognition")
                 }
             }
 
@@ -240,6 +293,16 @@ private struct CoreSettingsView: View {
                     Text(shellState.geometry.summaryLabel)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section("省電力・バッテリー最適化") {
+                LabeledContent("macOS 低電力モード") {
+                    Text(powerMonitor.isLowPowerModeEnabled ? "ON（ポーリング延長・波形自動静止）" : "OFF（標準・Timer Coalescing 有効）")
+                        .foregroundStyle(powerMonitor.isLowPowerModeEnabled ? Color.orange : Color.secondary)
+                }
+                Text("閉状態・画面スリープ・ロック時はポーリングと描画ループを完全停止し、展開中も表示中タブ以外の更新を止めることでバッテリー消費を最小化します（App Nap 対応）。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("アクセシビリティ状態（システム設定に連動）") {
@@ -264,6 +327,15 @@ private struct CoreSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 640)
+        .frame(width: 560, height: 680)
+    }
+
+    private func permissionSettingsButton(_ title: String, anchor: String) -> some View {
+        Button(title) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        .controlSize(.small)
     }
 }

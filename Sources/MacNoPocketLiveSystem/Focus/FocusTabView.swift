@@ -5,17 +5,20 @@ import SwiftUI
 public struct FocusTabView: View {
     @Bindable public var focusStore: FocusStore
     @Bindable public var calendarStore: CalendarStore
+    public let weatherStore: WeatherStore?
     public let increaseContrast: Bool
     public let onFeedback: () -> Void
 
     public init(
         focusStore: FocusStore,
         calendarStore: CalendarStore,
+        weatherStore: WeatherStore? = nil,
         increaseContrast: Bool,
         onFeedback: @escaping () -> Void
     ) {
         self.focusStore = focusStore
         self.calendarStore = calendarStore
+        self.weatherStore = weatherStore
         self.increaseContrast = increaseContrast
         self.onFeedback = onFeedback
     }
@@ -184,6 +187,14 @@ public struct FocusTabView: View {
                     .buttonStyle(.plain)
                     .help("予定を再読み込み")
                 }
+            }
+
+            if let weatherStore, weatherStore.settings.isEnabled {
+                WeatherBadgeView(
+                    store: weatherStore,
+                    increaseContrast: increaseContrast,
+                    onFeedback: onFeedback
+                )
             }
 
             switch calendarStore.authState {

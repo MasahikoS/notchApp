@@ -13,6 +13,7 @@ public final class LiveSystemCoordinator {
     public let devStatus: DevStatusStore
     public let systemStatus: SystemStatusStore
     public let voice: VoiceStore
+    public let weather: WeatherStore
 
     public var activeDevSubTab: DevSystemSubTab = .devStatus
 
@@ -33,6 +34,7 @@ public final class LiveSystemCoordinator {
         self.devStatus = DevStatusStore(baseDirectory: devStatusDirectory, autoStartServer: autoStartDevSocket)
         self.systemStatus = SystemStatusStore()
         self.voice = VoiceStore()
+        self.weather = WeatherStore()
 
         wireCollapsedStatusCallbacks()
     }
@@ -42,9 +44,19 @@ public final class LiveSystemCoordinator {
     }
 
     public func setOverlayExpanded(_ expanded: Bool) {
-        media.setPanelVisible(expanded)
+        media.setPanelVisible(expanded, selectedTab: shellState.selectedTab)
         if !expanded && voice.isRecording {
             voice.stopRecording()
+        }
+        if expanded && shellState.selectedTab == .focus && weather.settings.canFetch {
+            Task { await weather.refreshIfNeeded(force: false) }
+        }
+    }
+
+    public func handleSelectedTabChanged(_ tab: PocketTab) {
+        media.setPanelVisible(shellState.isExpanded, selectedTab: tab)
+        if shellState.isExpanded && tab == .focus && weather.settings.canFetch {
+            Task { await weather.refreshIfNeeded(force: false) }
         }
     }
 
@@ -54,7 +66,7 @@ public final class LiveSystemCoordinator {
 
     public func shutdown() {
         devStatus.stopListening()
-        media.setPanelVisible(false)
+        media.setPanelVisible(false, selectedTab: shellState.selectedTab)
         if voice.isRecording {
             voice.stopRecording()
         }

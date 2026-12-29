@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MacNoPocketCore
 import Observation
 
 /// Opt-in local clipboard history manager respecting macOS 15.4+ `NSPasteboard.AccessBehavior`
@@ -25,8 +26,7 @@ public final class ClipboardStore {
     @ObservationIgnored private var lastObservedChangeCount: Int = 0
     @ObservationIgnored private var lastWrittenChangeCount: Int?
     @ObservationIgnored private var isScreenAsleep: Bool = false
-    @ObservationIgnored nonisolated(unsafe) private var sleepObserver: NSObjectProtocol?
-    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     public static let concealedPasteboardTypes: Set<String> = [
         "org.nspasteboard.ConcealedType",
@@ -51,11 +51,9 @@ public final class ClipboardStore {
 
     deinit {
         monitorTask?.cancel()
-        if let sleepObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
-        }
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            wsCenter.removeObserver(observer)
         }
     }
 
@@ -313,15 +311,23 @@ public final class ClipboardStore {
         monitorTask = nil
         refreshAccessState()
 
-        // Never poll when disabled, asleep, denied, or .ask (prevents alert spam on macOS 15.4+).
+        // Never poll when disabled, asleep/locked, denied, or .ask (prevents alert spam on macOS 15.4+).
         guard settings.isRecordingEnabled, !isScreenAsleep, accessState == .available else {
             return
         }
 
         monitorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                let sleepSpec = PowerEfficiencyMonitor.coalescedSleepParameters(
+                    normalSeconds: 1.5,
+                    lowPowerSeconds: 3.0,
+                    normalToleranceRatio: 0.33
+                )
+                try? await Task.sleep(for: sleepSpec.duration, tolerance: sleepSpec.tolerance, clock: .continuous)
                 guard !Task.isCancelled, let self else { break }
+                // Fast-path integer check: avoid extra IPC/work when pasteboard has not changed.
+                let currentCount = NSPasteboard.general.changeCount
+                guard currentCount != self.lastObservedChangeCount else { continue }
                 self.refreshAccessState()
                 guard self.accessState == .available else { break }
                 self.captureCurrentPasteboardOnce(force: false)
@@ -349,26 +355,35 @@ public final class ClipboardStore {
     }
 
     private func installSleepObservers() {
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidSleepNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.isScreenAsleep = true
-                self?.updateMonitoringTask()
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let suspendNames: [Notification.Name] = [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ]
+        for name in suspendNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = true
+                    self?.updateMonitoringTask()
+                }
             }
+            workspaceObservers.append(token)
         }
 
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.isScreenAsleep = false
-                self?.updateMonitoringTask()
+        let resumeNames: [Notification.Name] = [
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in resumeNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.isScreenAsleep = false
+                    self?.updateMonitoringTask()
+                }
             }
+            workspaceObservers.append(token)
         }
     }
 }

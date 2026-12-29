@@ -207,6 +207,100 @@ enum LiveSystemCheckMain {
         log("INFO: SystemAudioService output devices count = \(outputs.count)")
         expect(outputs.count >= 0, "SystemAudioService enumerates CoreAudio outputs safely without crashing")
 
+        // 6. WeatherStore default OFF, zero-network guarantee, Open-Meteo JSON parsing, and TTL cache
+        log("STEP 6: WeatherStore (default OFF & parser & TTL cache)")
+        let weatherSuite = "MacNoPocketLiveSystemCheck.Weather.\(UUID().uuidString)"
+        let weatherDefaults = UserDefaults(suiteName: weatherSuite) ?? .standard
+        final class LockedDateBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var current: Date
+            init(_ date: Date) { self.current = date }
+            func get() -> Date {
+                lock.lock()
+                defer { lock.unlock() }
+                return current
+            }
+            func advance(by seconds: TimeInterval) {
+                lock.lock()
+                defer { lock.unlock() }
+                current = current.addingTimeInterval(seconds)
+            }
+        }
+        let weatherClock = LockedDateBox(Date(timeIntervalSince1970: 1_760_000_000))
+        final class FetchCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func increment() -> Int {
+                lock.lock()
+                defer { lock.unlock() }
+                value += 1
+                return value
+            }
+            var count: Int {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+        }
+        let fetchCounter = FetchCounter()
+        let weatherStore = await MainActor.run {
+            WeatherStore(
+                defaults: weatherDefaults,
+                clock: { weatherClock.get() },
+                fetcher: { query in
+                    _ = fetchCounter.increment()
+                    return WeatherSnapshot(
+                        locationName: query,
+                        temperatureCelsius: 18.4,
+                        highCelsius: 21.0,
+                        lowCelsius: 12.2,
+                        weatherCode: 1,
+                        isDay: true,
+                        fetchedAt: Date(timeIntervalSince1970: 1_760_000_000)
+                    )
+                }
+            )
+        }
+        let defaultWeatherEnabled = await MainActor.run { weatherStore.settings.isEnabled }
+        expect(!defaultWeatherEnabled, "WeatherStore defaults strictly to OFF on launch")
+        await weatherStore.refreshIfNeeded(force: true)
+        expect(fetchCounter.count == 0, "WeatherStore performs ZERO network calls while disabled")
+
+        await MainActor.run {
+            weatherStore.settings.isEnabled = true
+            weatherStore.settings.locationQuery = "東京"
+        }
+        await weatherStore.refreshIfNeeded(force: false)
+        expect(fetchCounter.count == 1, "WeatherStore fetches once when explicitly enabled with a city")
+        // Within 30 min TTL -> zero redundant network fetch
+        weatherClock.advance(by: 15 * 60)
+        await weatherStore.refreshIfNeeded(force: false)
+        expect(fetchCounter.count == 1, "WeatherStore reuses 30-min cache without redundant network call")
+        // After 31 min in normal mode -> cache expires; in Low Power Mode (60 min TTL) -> still fresh
+        let probeDate = weatherClock.get().addingTimeInterval(16 * 60)
+        let isFreshNormal = await MainActor.run { weatherStore.isCacheFresh(now: probeDate, isLowPowerMode: false) }
+        let isFreshLowPower = await MainActor.run { weatherStore.isCacheFresh(now: probeDate, isLowPowerMode: true) }
+        expect(!isFreshNormal && isFreshLowPower, "WeatherStore TTL is 30m normal and 60m in Low Power Mode")
+
+        let sampleGeoJSON = Data(#"{"results":[{"name":"東京","latitude":35.6895,"longitude":139.6917}]}"#.utf8)
+        let parsedGeo = try? OpenMeteoWeatherClient.parseGeocodeResponse(sampleGeoJSON)
+        expect(parsedGeo?.name == "東京", "OpenMeteoWeatherClient parses geocode JSON")
+
+        let sampleForecastJSON = Data(#"{"current":{"temperature_2m":19.2,"apparent_temperature":18.5,"weather_code":2,"is_day":1},"daily":{"temperature_2m_max":[22.4],"temperature_2m_min":[13.1]}}"#.utf8)
+        let parsedForecast = try? OpenMeteoWeatherClient.parseForecastResponse(sampleForecastJSON, locationName: "東京")
+        expect(
+            parsedForecast?.formattedTemperature == "19°C" && parsedForecast?.conditionDescription == "晴れ時々くもり",
+            "OpenMeteoWeatherClient parses forecast JSON & WMO weather code accurately"
+        )
+        weatherDefaults.removePersistentDomain(forName: weatherSuite)
+
+        // 7. PowerEfficiencyMonitor coalescing math
+        log("STEP 7: PowerEfficiencyMonitor coalescing parameters")
+        let normalSpec = PowerEfficiencyMonitor.coalescedSleepParameters(normalSeconds: 3.0, lowPowerSeconds: 5.0, isLowPowerMode: false)
+        let lowPowerSpec = PowerEfficiencyMonitor.coalescedSleepParameters(normalSeconds: 3.0, lowPowerSeconds: 5.0, isLowPowerMode: true)
+        expect(lowPowerSpec.duration > normalSpec.duration, "Low Power Mode extends coalesced sleep interval")
+        expect(normalSpec.tolerance >= .milliseconds(200), "Kernel timer coalescing tolerance >= 200ms")
+
         if failures.isEmpty {
             log("All MacNoPocketLiveSystemCheck assertions passed.")
             return 0

@@ -389,7 +389,62 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 17 preview PNGs rendered successfully.")
+        // Stage 4 optional Weather preview (when explicitly enabled in Settings; default remains OFF)
+        let weatherSceneState = PocketShellState(geometry: notchedGeo)
+        weatherSceneState.isExpanded = true
+        weatherSceneState.selectedTab = .focus
+        let weatherStorage = LocalStorageManager(
+            baseDirectory: fixturesRoot.appendingPathComponent("storage-s4-weather", isDirectory: true)
+        )
+        let weatherProd = makeSampleCoordinator(
+            shellState: weatherSceneState,
+            storage: weatherStorage,
+            proposalPDF: proposalPDF,
+            screenshotPNG: screenshotPNG,
+            memoTXT: memoTXT,
+            mockupPNG: mockupPNG
+        )
+        let weatherLive = makeSampleLiveCoordinator(
+            shellState: weatherSceneState,
+            albumArtPNG: sampleAlbumArtPNG
+        )
+        weatherLive.weather.loadPreviewState(
+            locationQuery: "東京",
+            snapshot: WeatherSnapshot(
+                locationName: "東京",
+                temperatureCelsius: 19.2,
+                apparentTemperatureCelsius: 18.5,
+                highCelsius: 22.0,
+                lowCelsius: 13.0,
+                weatherCode: 2,
+                isDay: true,
+                fetchedAt: Date()
+            )
+        )
+        let weatherSlots = makeFullSlots(
+            productivity: weatherProd,
+            liveSystem: weatherLive,
+            shellState: weatherSceneState,
+            increaseContrast: false
+        )
+        try renderPNG(
+            ExpandedNotchedPreview(
+                canvasSize: expandedCanvasSize,
+                sharpBackdrop: notchedBackdropPair.sharp,
+                blurredBackdrop: notchedBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
+                selectedTab: .focus,
+                isPinned: false,
+                reduceTransparency: false,
+                increaseContrast: false,
+                slots: weatherSlots,
+                customBadgeText: "Stage 4: 集中タブ（任意の天気 ON 時の表示例・初期状態は完全 OFF / 通信ゼロ）"
+            ),
+            size: expandedCanvasSize,
+            to: outputDir.appendingPathComponent("17_stage4_focus_with_weather.png")
+        )
+
+        print("All 18 preview PNGs rendered successfully.")
     }
 
     private static func makeNotchedGeometry(canvasSize: CGSize) -> NotchDisplayGeometry {
@@ -793,6 +848,7 @@ private enum PreviewRenderer {
                     FocusTabView(
                         focusStore: liveSystem.focus,
                         calendarStore: liveSystem.calendar,
+                        weatherStore: liveSystem.weather,
                         increaseContrast: increaseContrast,
                         onFeedback: {}
                     )

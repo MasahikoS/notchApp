@@ -186,8 +186,9 @@ public struct MediaLiveEqualizerView: View {
     }
 
     public var body: some View {
-        if isPlaying && !reduceMotion {
-            TimelineView(.periodic(from: .now, by: 0.15)) { context in
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if isPlaying && !reduceMotion && !lowPower {
+            TimelineView(.periodic(from: .now, by: 0.20)) { context in
                 bars(phase: context.date.timeIntervalSinceReferenceDate)
             }
         } else {

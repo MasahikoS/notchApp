@@ -10,6 +10,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferences: CorePreferences!
     private var accessibility: AccessibilityMonitor!
+    private var powerMonitor: PowerEfficiencyMonitor!
     private var geometryProvider: NotchGeometryProvider!
     private var haptics: HapticsService!
     private var shellState: PocketShellState!
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let prefs = CorePreferences()
         let access = AccessibilityMonitor()
+        let power = PowerEfficiencyMonitor()
         let geoProvider = NotchGeometryProvider(selectionMode: prefs.displaySelectionMode)
         let hapticService = HapticsService(isEnabled: prefs.isHapticsEnabled)
         let state = PocketShellState(geometry: geoProvider.currentGeometry)
@@ -108,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     FocusTabView(
                         focusStore: liveCoordinator.focus,
                         calendarStore: liveCoordinator.calendar,
+                        weatherStore: liveCoordinator.weather,
                         increaseContrast: access.increaseContrast,
                         onFeedback: { liveCoordinator.triggerFeedback() }
                     )
@@ -133,10 +136,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             geometryProvider: geoProvider,
             haptics: hapticService,
             accessibility: access,
+            powerMonitor: power,
             clipboardStore: prodCoordinator.clipboard,
             focusStore: liveCoordinator.focus,
             calendarStore: liveCoordinator.calendar,
-            devStatusStore: liveCoordinator.devStatus
+            devStatusStore: liveCoordinator.devStatus,
+            weatherStore: liveCoordinator.weather
         )
 
         let overlay = OverlayPanelController(
@@ -156,6 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.onExpandedChanged = { [weak liveCoordinator] expanded in
             liveCoordinator?.setOverlayExpanded(expanded)
         }
+        overlay.onSelectedTabChanged = { [weak liveCoordinator] tab in
+            liveCoordinator?.handleSelectedTabChanged(tab)
+        }
 
         let statusBar = StatusBarController(
             onToggleExpand: { [weak overlay] in
@@ -174,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         self.preferences = prefs
         self.accessibility = access
+        self.powerMonitor = power
         self.geometryProvider = geoProvider
         self.haptics = hapticService
         self.shellState = state

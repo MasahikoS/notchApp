@@ -87,10 +87,11 @@ public final class FocusStore {
 
     @ObservationIgnored private var targetEndDate: Date?
     @ObservationIgnored nonisolated(unsafe) private var tickTask: Task<Void, Never>?
+    @ObservationIgnored private var isPowerSuspended: Bool = false
     @ObservationIgnored private let haptics: HapticsService
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let clock: () -> Date
-    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     private static let settingsKey = "MacNoPocket.FocusSettings.v1"
 
@@ -116,8 +117,9 @@ public final class FocusStore {
 
     deinit {
         tickTask?.cancel()
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            wsCenter.removeObserver(observer)
         }
     }
 
@@ -257,10 +259,13 @@ public final class FocusStore {
 
     private func startTickLoop() {
         tickTask?.cancel()
+        tickTask = nil
+        guard !isPowerSuspended, runState == .running else { return }
+
         tickTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled, let self, self.runState == .running else { break }
+                try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(250), clock: .continuous)
+                guard !Task.isCancelled, let self, self.runState == .running, !self.isPowerSuspended else { break }
                 self.syncRemainingFromClock()
             }
         }
@@ -284,14 +289,41 @@ public final class FocusStore {
     }
 
     private func installWakeObserver() {
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.screensDidWakeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.syncRemainingFromClock()
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let suspendNames: [Notification.Name] = [
+            NSWorkspace.screensDidSleepNotification,
+            NSWorkspace.willSleepNotification,
+            NSWorkspace.sessionDidResignActiveNotification
+        ]
+        for name in suspendNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isPowerSuspended = true
+                    self.tickTask?.cancel()
+                    self.tickTask = nil
+                }
             }
+            workspaceObservers.append(token)
+        }
+
+        let resumeNames: [Notification.Name] = [
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        for name in resumeNames {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isPowerSuspended = false
+                    self.syncRemainingFromClock()
+                    if self.runState == .running {
+                        self.startTickLoop()
+                    }
+                }
+            }
+            workspaceObservers.append(token)
         }
     }
 }
