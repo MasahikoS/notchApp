@@ -37,7 +37,7 @@ public struct SnippetModuleView: View {
                 listView
             }
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: isInputFocused) { _, focused in
             shellState.isTextInputActive = focused
@@ -50,7 +50,7 @@ public struct SnippetModuleView: View {
     }
 
     private var listView: some View {
-        VStack(spacing: DesignTokens.s8) {
+        VStack(spacing: 6) {
             HStack(spacing: DesignTokens.s8) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -63,7 +63,7 @@ public struct SnippetModuleView: View {
                         .focused($isInputFocused)
                 }
                 .padding(.horizontal, DesignTokens.s8)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
@@ -75,9 +75,7 @@ public struct SnippetModuleView: View {
                     Label("追加", systemImage: "plus")
                         .font(DesignTokens.microFont)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .tint(DesignTokens.toolsCyan)
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, compact: true))
             }
 
             if !store.categories.isEmpty {
@@ -174,9 +172,7 @@ public struct SnippetModuleView: View {
                 Button("保存") {
                     saveDraft()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .tint(DesignTokens.toolsCyan)
+                .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
                 .disabled(draftTitle.trimmingCharacters(in: .whitespaces).isEmpty || draftBody.isEmpty)
             }
         }

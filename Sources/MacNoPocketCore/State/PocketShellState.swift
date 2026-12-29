@@ -67,12 +67,19 @@ public enum PocketTab: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 public final class PocketShellState {
     public var isExpanded: Bool = false
-    public var selectedTab: PocketTab = .pocket
+    public var selectedTab: PocketTab = .pocket {
+        didSet {
+            if selectedTab != oldValue {
+                onTabChanged?(selectedTab)
+            }
+        }
+    }
     public var isPinned: Bool = false
     public var isTextInputActive: Bool = false
     public var isPopoverOrMenuPresented: Bool = false
     public var isDraggingOverPanel: Bool = false
     public var geometry: NotchDisplayGeometry
+    @ObservationIgnored public var onTabChanged: ((PocketTab) -> Void)?
 
     public init(geometry: NotchDisplayGeometry) {
         self.geometry = geometry

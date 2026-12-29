@@ -65,11 +65,27 @@ public struct ImageConverterModuleView: View {
                     .font(DesignTokens.microFont)
 
                 if store.isResizeEnabled {
-                    TextField("px", text: $store.maxDimensionText)
-                        .textFieldStyle(.roundedBorder)
-                        .font(DesignTokens.microFont.monospacedDigit())
-                        .frame(width: 56)
-                        .focused($isDimensionFocused)
+                    HStack(spacing: 3) {
+                        TextField("1600", text: $store.maxDimensionText)
+                            .textFieldStyle(.plain)
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.primaryText)
+                            .frame(width: 38)
+                            .focused($isDimensionFocused)
+                        Text("px")
+                            .font(DesignTokens.microFont)
+                            .foregroundStyle(DesignTokens.tertiaryText)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.white.opacity(increaseContrast ? 0.28 : 0.14), lineWidth: 0.6)
+                    )
                 }
 
                 Spacer(minLength: 0)
@@ -173,14 +189,12 @@ public struct ImageConverterModuleView: View {
                             onFeedback()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(DesignTokens.toolsCyan)
+                    .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
                     .disabled(!store.format.isSupportedBySystemImageIO)
                 }
             }
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: isDimensionFocused) { _, focused in
             shellState.isTextInputActive = focused

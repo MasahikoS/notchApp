@@ -155,6 +155,58 @@ private enum PreviewRenderer {
             to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
         )
 
+        // Scene 0: Real 14-inch MacBook Pro full-screen scale (1512x982 pt) showing true footprint
+        let fullMacBookSize = CGSize(width: 1512, height: 982)
+        let fullMacBookBackdrop = try renderBackdropPair(
+            SimulatedDesktopBackdrop(
+                size: fullMacBookSize,
+                menuBarHeight: 32,
+                showSplitWindows: true,
+                warmWallpaper: false,
+                compactMenuItems: false
+            ),
+            size: fullMacBookSize,
+            blurRadius: 18.0,
+            scale: 1.0
+        )
+        let fullMacBookGeo = makeNotchedGeometry(canvasSize: fullMacBookSize)
+        let fullState = PocketShellState(geometry: fullMacBookGeo)
+        fullState.isExpanded = true
+        fullState.selectedTab = .pocket
+        let fullStorage = LocalStorageManager(
+            baseDirectory: fixturesRoot.appendingPathComponent("storage-full", isDirectory: true)
+        )
+        let fullCoordinator = makeSampleCoordinator(
+            shellState: fullState,
+            storage: fullStorage,
+            proposalPDF: proposalPDF,
+            screenshotPNG: screenshotPNG,
+            memoTXT: memoTXT,
+            mockupPNG: mockupPNG
+        )
+        let fullSlots = makeStage2Slots(
+            coordinator: fullCoordinator,
+            shellState: fullState,
+            increaseContrast: false
+        )
+        try renderPNG(
+            ExpandedNotchedPreview(
+                canvasSize: fullMacBookSize,
+                sharpBackdrop: fullMacBookBackdrop.sharp,
+                blurredBackdrop: fullMacBookBackdrop.blurred,
+                smokeIntensity: smokeIntensity,
+                selectedTab: .pocket,
+                isPinned: false,
+                reduceTransparency: false,
+                increaseContrast: false,
+                slots: fullSlots,
+                customBadgeText: "14インチ MacBook Pro 実画面比率（1512×982 pt）上のコンパクト展開（本体 536×162 pt・ノッチ左右ウィング統合）"
+            ),
+            size: fullMacBookSize,
+            scale: 1.0,
+            to: outputDir.appendingPathComponent("00_macbook_full_screen_scale.png")
+        )
+
         // Stage 2 Productivity scenes (05–10) using real SwiftUI module views with ephemeral local storage
         let notchedGeo = makeNotchedGeometry(canvasSize: expandedCanvasSize)
         let stage2Scenes: [(filename: String, tab: PocketTab, tool: ProductivityToolTab, badge: String)] = [
@@ -162,37 +214,37 @@ private enum PreviewRenderer {
                 "05_stage2_pocket_shelf.png",
                 .pocket,
                 .clipboard,
-                "Stage 2 実装ビュー: ポケット（一時置き場・参照ファイル 3 件 / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ポケット（本体 536×162 pt・ノッチ左右ウィング統合・一時置き場 3 件）"
             ),
             (
                 "06_stage2_tools_clipboard.png",
                 .tools,
                 .clipboard,
-                "Stage 2 実装ビュー: ツール → クリップボード履歴（初期 OFF・サンプル履歴表示 / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ツール → 履歴（動的リサイズ 548×218 pt・検索＆フィルタ）"
             ),
             (
                 "07_stage2_tools_snippets.png",
                 .tools,
                 .snippets,
-                "Stage 2 実装ビュー: ツール → 定型文（カテゴリ・短縮キーワード・展開テンプレ / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ツール → 定型文（動的リサイズ 548×218 pt・短縮キーワード＆展開）"
             ),
             (
                 "08_stage2_tools_ocr.png",
                 .tools,
                 .ocr,
-                "Stage 2 実装ビュー: ツール → OCR（Vision オンデバイス認識結果プレビュー / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ツール → OCR（動的リサイズ 548×218 pt・シアン強調ボタン）"
             ),
             (
                 "09_stage2_tools_image_converter.png",
                 .tools,
                 .imageConverter,
-                "Stage 2 実装ビュー: ツール → 画像形式変換（JPEG・品質 85%・リサイズ 1600px / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ツール → 画像形式変換（ガラス調 1600 px 入力欄・シアン強調ボタン）"
             ),
             (
                 "10_stage2_tools_pdf_merger.png",
                 .tools,
                 .pdfMerger,
-                "Stage 2 実装ビュー: ツール → PDF 結合（3 ファイル・合計 4 ページ / 背景ボカシは CoreImage 近似）"
+                "コンパクト版: ツール → PDF 結合（3 ファイル・合計 4 ページ・シアン強調ボタン）"
             )
         ]
 
@@ -239,7 +291,7 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 10 preview PNGs rendered successfully.")
+        print("All 11 preview PNGs rendered successfully.")
     }
 
     private static func makeNotchedGeometry(canvasSize: CGSize) -> NotchDisplayGeometry {
@@ -505,7 +557,7 @@ private struct ExpandedNotchedPreview: View {
             localizedName: "MacBook Pro"
         )
         let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geometry.expandedPanelFrame().size
+        let panelSize = geometry.expandedPanelFrame(for: selectedTab).size
         let state = PocketShellState(geometry: geometry)
         state.isExpanded = true
         state.selectedTab = selectedTab
@@ -747,7 +799,7 @@ private struct ExpandedFloatingPillPreview: View {
             localizedName: "External Display"
         )
         let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geometry.expandedPanelFrame().size
+        let panelSize = geometry.expandedPanelFrame(for: selectedTab).size
         let topOffset = menuBarHeight + DesignTokens.floatingPillTopOffset
         let state = PocketShellState(geometry: geometry)
         state.isExpanded = true

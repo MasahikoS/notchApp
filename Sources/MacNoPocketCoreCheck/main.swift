@@ -118,8 +118,15 @@ private func runChecks() {
     expect(state.shouldPreventAutoCollapse, "Active drag prevents auto-collapse")
 
     // 6. Concentric corner math
-    expect(DesignTokens.concentricRadius(outer: 28, inset: 12) == 16, "Concentric radius 28 - 12 == 16")
-    expect(DesignTokens.concentricRadius(outer: 16, inset: 12) == 12, "Concentric radius clamps to minimum 12")
+    expect(DesignTokens.concentricRadius(outer: 22, inset: 10) == 12, "Concentric radius 22 - 10 == 12")
+    expect(DesignTokens.concentricRadius(outer: 16, inset: 10) == 10, "Concentric radius clamps to minimum 10")
+
+    // 6b. Dynamic Island tab-adaptive expanded sizing
+    let pocketExpanded = primaryGeo.expandedPanelFrame(for: .pocket)
+    let toolsExpanded = primaryGeo.expandedPanelFrame(for: .tools)
+    expect(pocketExpanded.height < toolsExpanded.height, "Pocket tab is more compact vertically than Tools tab (\(pocketExpanded.height) < \(toolsExpanded.height))")
+    expect(pocketExpanded.height == 38 + DesignTokens.compactExpandedBodySize.height, "Notched Pocket height equals notchHeight + compact body (got \(pocketExpanded.height))")
+    expect(toolsExpanded.height == 38 + DesignTokens.toolsExpandedBodySize.height, "Notched Tools height equals notchHeight + tools body (got \(toolsExpanded.height))")
 
     // 7. Non-solid-black tint guard
     let smoke = DesignTokens.glassSmokeNSColor(smokeIntensity: 0.56, increaseContrast: false)
@@ -131,11 +138,11 @@ private func runChecks() {
         isExpanded: false,
         notchWidth: 200,
         notchHeight: 38,
-        shoulderRadius: 12,
-        bottomCornerRadius: 16
+        shoulderRadius: DesignTokens.collapsedNotchShoulderRadius,
+        bottomCornerRadius: DesignTokens.collapsedNotchBottomRadius
     )
-    let collapsedPath = collapsedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 360, height: 38), isFlipped: false)
-    expect(collapsedPath.contains(CGPoint(x: 180, y: 19)), "Collapsed notched silhouette contains center point")
+    let collapsedPath = collapsedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 328, height: 38), isFlipped: false)
+    expect(collapsedPath.contains(CGPoint(x: 164, y: 19)), "Collapsed notched silhouette contains center point")
     expect(!collapsedPath.contains(CGPoint(x: 2, y: 2)), "Collapsed notched silhouette excludes bottom-left outside corner for click-through")
 
     let expandedShape = OverlaySilhouetteShape(
@@ -143,12 +150,14 @@ private func runChecks() {
         isExpanded: true,
         notchWidth: 200,
         notchHeight: 38,
-        shoulderRadius: 22,
-        bottomCornerRadius: 28
+        shoulderRadius: DesignTokens.expandedNotchShoulderRadius,
+        bottomCornerRadius: DesignTokens.expandedOuterRadius
     )
-    let expandedPath = expandedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 620, height: 314), isFlipped: false)
-    expect(expandedPath.contains(CGPoint(x: 310, y: 150)), "Expanded notched silhouette contains panel interior")
-    expect(!expandedPath.contains(CGPoint(x: 10, y: 304)), "Expanded notched silhouette excludes top-left area beside notch stem")
+    let expandedPath = expandedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 564, height: 200), isFlipped: false)
+    expect(expandedPath.contains(CGPoint(x: 282, y: 100)), "Expanded notched silhouette contains panel interior")
+    expect(expandedPath.contains(CGPoint(x: 60, y: 182)), "Expanded notched silhouette contains left notch-wing header area")
+    expect(!expandedPath.contains(CGPoint(x: 2, y: 2)), "Expanded notched silhouette excludes bottom-left corner exterior for click-through")
+    expect(!expandedPath.contains(CGPoint(x: 2, y: 100)), "Expanded notched silhouette excludes left exterior outside concave ear")
 
     if failures.isEmpty {
         print("All MacNoPocketCoreCheck assertions passed.")

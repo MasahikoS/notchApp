@@ -14,24 +14,46 @@ public enum DesignTokens {
     public static let s48: CGFloat = 48
 
     // MARK: - Geometry & Concentric Radii
-    public static let expandedOuterRadius: CGFloat = 28
-    public static let collapsedNotchBottomRadius: CGFloat = 16
-    public static let collapsedNotchShoulderRadius: CGFloat = 12
-    public static let expandedNotchShoulderRadius: CGFloat = 22
-    public static let expandedNotchStemMargin: CGFloat = 12
+    public static let expandedOuterRadius: CGFloat = 22
+    public static let collapsedNotchBottomRadius: CGFloat = 14
+    public static let collapsedNotchShoulderRadius: CGFloat = 10
+    public static let expandedNotchShoulderRadius: CGFloat = 14
+    public static let expandedNotchStemMargin: CGFloat = 10
 
-    public static let floatingPillWidth: CGFloat = 196
-    public static let floatingPillHeight: CGFloat = 34
-    public static let floatingPillCornerRadius: CGFloat = 17
+    public static let floatingPillWidth: CGFloat = 176
+    public static let floatingPillHeight: CGFloat = 32
+    public static let floatingPillCornerRadius: CGFloat = 16
     public static let floatingPillTopOffset: CGFloat = 8
 
-    public static let expandedPanelSize = CGSize(width: 640, height: 320)
-    public static let collapsedNotchWingWidth: CGFloat = 62
-    public static let collapsedNotchMinHeight: CGFloat = 36
+    /// Compact Dynamic Island body sizes below the notch bar (tab-adaptive).
+    public static let compactExpandedBodySize = CGSize(width: 536, height: 162)
+    public static let mediumExpandedBodySize = CGSize(width: 536, height: 176)
+    public static let toolsExpandedBodySize = CGSize(width: 548, height: 218)
 
-    public static let innerCardPadding: CGFloat = 12
-    public static let innerCardMinimumRadius: CGFloat = 12
+    /// Default expanded content size (Pocket overview).
+    public static let expandedPanelSize = compactExpandedBodySize
+
+    /// Height of the integrated top header strip on non-notched floating-pill displays.
+    public static let floatingExpandedHeaderHeight: CGFloat = 32
+
+    public static let collapsedNotchWingWidth: CGFloat = 54
+    public static let collapsedNotchMinHeight: CGFloat = 34
+
+    public static let innerCardPadding: CGFloat = 10
+    public static let innerCardMinimumRadius: CGFloat = 10
     public static let tabBarCornerPadding: CGFloat = 4
+
+    /// Returns the dynamic body size (below the top notch/header strip) for each tab.
+    public static func expandedBodySize(for tab: PocketTab) -> CGSize {
+        switch tab {
+        case .pocket:
+            return compactExpandedBodySize
+        case .tools:
+            return toolsExpandedBodySize
+        case .media, .focus, .dev:
+            return mediumExpandedBodySize
+        }
+    }
 
     /// Computes a concentric inner radius for macOS 14–15 fallback or programmatic calculations.
     public static func concentricRadius(
@@ -122,9 +144,9 @@ public enum DesignTokens {
     public static let bodyFont = Font.system(size: 13, weight: .regular)
     public static let bodyLineSpacing: CGFloat = 3 // 13pt + 3pt ≈ 16pt leading
     public static let titleFont = Font.system(size: 14, weight: .semibold)
-    public static let headlineFont = Font.system(size: 16, weight: .semibold)
-    public static let timerLargeFont = Font.system(size: 32, weight: .bold).monospacedDigit()
-    public static let timerCompactFont = Font.system(size: 12, weight: .semibold).monospacedDigit()
+    public static let headlineFont = Font.system(size: 15, weight: .semibold)
+    public static let timerLargeFont = Font.system(size: 26, weight: .bold).monospacedDigit()
+    public static let timerCompactFont = Font.system(size: 11, weight: .semibold).monospacedDigit()
     public static let captionFont = Font.system(size: 11, weight: .medium)
     public static let microFont = Font.system(size: 10, weight: .medium)
 
@@ -144,6 +166,52 @@ public enum DesignTokens {
     public static func tabAnimation(reduceMotion: Bool) -> Animation {
         reduceMotion
             ? .easeInOut(duration: 0.12)
-            : .easeOut(duration: 0.16)
+            : .spring(duration: 0.22, bounce: 0.08)
+    }
+}
+
+/// High-legibility translucent tinted primary action button that stays crisp even on non-activating panels.
+public struct PocketAccentButtonStyle: ButtonStyle {
+    public let accent: Color
+    public let compact: Bool
+
+    public init(accent: Color = DesignTokens.toolsCyan, compact: Bool = false) {
+        self.accent = accent
+        self.compact = compact
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PocketAccentButtonBody(configuration: configuration, accent: accent, compact: compact)
+    }
+}
+
+private struct PocketAccentButtonBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let configuration: ButtonStyle.Configuration
+    let accent: Color
+    let compact: Bool
+
+    var body: some View {
+        configuration.label
+            .font(compact ? DesignTokens.microFont : DesignTokens.captionFont)
+            .foregroundStyle(isEnabled ? DesignTokens.primaryText : DesignTokens.tertiaryText)
+            .padding(.horizontal, compact ? 8 : 10)
+            .padding(.vertical, compact ? 3 : 4)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(
+                        isEnabled
+                            ? accent.opacity(configuration.isPressed ? 0.44 : 0.30)
+                            : Color.white.opacity(0.06)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        isEnabled ? accent.opacity(0.62) : Color.white.opacity(0.12),
+                        lineWidth: 0.75
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }

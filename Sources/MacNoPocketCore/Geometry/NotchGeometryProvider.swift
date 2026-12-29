@@ -155,15 +155,22 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
+    /// Global AppKit frame for the expanded overlay panel sized dynamically for the active tab.
+    public func expandedPanelFrame(for tab: PocketTab) -> CGRect {
+        expandedPanelFrame(contentSize: DesignTokens.expandedBodySize(for: tab))
+    }
+
     /// Global AppKit frame for the expanded overlay panel.
     public func expandedPanelFrame(
         contentSize: CGSize = DesignTokens.expandedPanelSize
     ) -> CGRect {
-        let width = min(contentSize.width, max(320, screenFrame.width - DesignTokens.s48))
-        let maxBodyHeight = max(200, visibleFrame.height - DesignTokens.s48)
+        let maxBodyHeight = max(140, visibleFrame.height - DesignTokens.s48)
 
         switch presentationMode {
         case .notched(let notchRect):
+            let ear = DesignTokens.expandedNotchShoulderRadius
+            let desiredWidth = contentSize.width + 2 * ear
+            let width = min(desiredWidth, max(320, screenFrame.width - DesignTokens.s48))
             let bodyHeight = min(contentSize.height, maxBodyHeight)
             let totalHeight = notchRect.height + bodyHeight
             let x = clampX(centerX: notchRect.midX, width: width, margin: DesignTokens.s12)
@@ -171,10 +178,11 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
             return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
 
         case .floatingPill:
-            let height = min(contentSize.height, maxBodyHeight)
+            let width = min(contentSize.width, max(320, screenFrame.width - DesignTokens.s48))
+            let totalHeight = min(contentSize.height + DesignTokens.floatingExpandedHeaderHeight, maxBodyHeight)
             let x = clampX(centerX: screenFrame.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - menuBarHeight - DesignTokens.floatingPillTopOffset - height
-            return CGRect(x: round(x), y: round(y), width: round(width), height: round(height))
+            let y = screenFrame.maxY - menuBarHeight - DesignTokens.floatingPillTopOffset - totalHeight
+            return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
         }
     }
 

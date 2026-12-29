@@ -76,7 +76,7 @@ public struct OCRModuleView: View {
 
             contentArea
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: isEditorFocused) { _, focused in
             shellState.isTextInputActive = focused
@@ -132,7 +132,7 @@ public struct OCRModuleView: View {
                     accentColor: DesignTokens.toolsCyan
                 )
             } else {
-                VStack(alignment: .leading, spacing: DesignTokens.s8) {
+                VStack(alignment: .leading, spacing: 6) {
                     TextEditor(text: $store.extractedText)
                         .font(DesignTokens.bodyFont)
                         .scrollContentBackground(.hidden)
@@ -160,9 +160,7 @@ public struct OCRModuleView: View {
                             store.copyExtractedText()
                             onFeedback()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .tint(DesignTokens.toolsCyan)
+                        .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
                     }
                 }
             }

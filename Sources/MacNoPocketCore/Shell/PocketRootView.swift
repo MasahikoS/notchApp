@@ -49,7 +49,7 @@ public struct PocketRootView: View {
         let reduceMotion = accessibility.reduceMotion || envReduceMotion
         let geo = state.geometry
         let targetSize = state.isExpanded
-            ? geo.expandedPanelFrame().size
+            ? geo.expandedPanelFrame(for: state.selectedTab).size
             : geo.collapsedPanelFrame().size
 
         let nativeCornerRadius: CGFloat = state.isExpanded
@@ -106,6 +106,10 @@ public struct PocketRootView: View {
                     ? DesignTokens.openAnimation(reduceMotion: reduceMotion)
                     : DesignTokens.closeAnimation(reduceMotion: reduceMotion),
                 value: state.isExpanded
+            )
+            .animation(
+                DesignTokens.tabAnimation(reduceMotion: reduceMotion),
+                value: state.selectedTab
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

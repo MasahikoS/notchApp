@@ -18,7 +18,7 @@ public struct ToolsTabView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignTokens.s8) {
+        VStack(spacing: 6) {
             HStack(spacing: DesignTokens.s4) {
                 ForEach(ProductivityToolTab.allCases) { tool in
                     let isSelected = coordinator.activeToolTab == tool
@@ -28,16 +28,23 @@ public struct ToolsTabView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: tool.systemImage)
-                                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             Text(tool.title)
                                 .font(DesignTokens.microFont)
                         }
                         .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
-                        .padding(.horizontal, DesignTokens.s8)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .background(
                             Capsule()
                                 .fill(isSelected ? DesignTokens.toolsCyan.opacity(0.28) : Color.white.opacity(0.05))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isSelected ? DesignTokens.toolsCyan.opacity(0.45) : Color.clear,
+                                    lineWidth: 0.6
+                                )
                         )
                         .contentShape(Capsule())
                     }

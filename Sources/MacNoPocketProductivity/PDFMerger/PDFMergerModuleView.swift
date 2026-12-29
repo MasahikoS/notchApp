@@ -125,13 +125,11 @@ public struct PDFMergerModuleView: View {
                             }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(DesignTokens.toolsCyan)
+                    .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
                 }
             }
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleFileDrop(providers)

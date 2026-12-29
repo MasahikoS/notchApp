@@ -60,14 +60,16 @@ public struct PocketExpandedShellView: View {
     }
 
     public var body: some View {
-        let topClearance = state.geometry.isNotched
-            ? state.geometry.notchHeight + DesignTokens.s12
-            : DesignTokens.s16
+        let isNotched = state.geometry.isNotched
+        let sideInset = (isNotched ? DesignTokens.expandedNotchShoulderRadius : 0) + DesignTokens.innerCardPadding
 
-        VStack(spacing: DesignTokens.s12) {
+        VStack(spacing: DesignTokens.s4) {
             PocketTabBarView(
                 selectedTab: state.selectedTab,
                 isPinned: state.isPinned,
+                isNotched: isNotched,
+                notchWidth: state.geometry.notchWidth,
+                notchHeight: state.geometry.notchHeight,
                 reduceTransparency: reduceTransparency,
                 increaseContrast: increaseContrast,
                 onSelectTab: onSelectTab,
@@ -78,8 +80,8 @@ public struct PocketExpandedShellView: View {
             tabBody
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.top, topClearance)
-        .padding(.horizontal, DesignTokens.innerCardPadding)
+        .padding(.top, isNotched ? 0 : DesignTokens.s4)
+        .padding(.horizontal, sideInset)
         .padding(.bottom, DesignTokens.innerCardPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .modifier(ConcentricContainerShapeModifier(cornerRadius: DesignTokens.expandedOuterRadius))
@@ -96,7 +98,7 @@ public struct PocketExpandedShellView: View {
             } else {
                 emptyTabCard(
                     tab: .tools,
-                    message: "段階 2 でクリップボード履歴・定型文・OCR・画像形式変換・PDF 結合を追加予定です。"
+                    message: "クリップボード履歴・定型文・OCR・画像形式変換・PDF 結合"
                 )
             }
         case .media:
@@ -129,41 +131,48 @@ public struct PocketExpandedShellView: View {
         }
     }
 
-    /// 3-column concentric card overview echoing `expanded_liquid_glass.jpg`.
+    /// Compact 3-column concentric card overview with slightly wider Shelf column for readable filenames.
     private var pocketOverviewShell: some View {
-        HStack(spacing: DesignTokens.s12) {
+        HStack(spacing: DesignTokens.s8) {
             if let shelfCard = slots.pocketShelfCard {
                 shelfCard()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 186, maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 shelfPlaceholderCard
+                    .frame(minWidth: 186, maxWidth: .infinity, maxHeight: .infinity)
             }
 
             if let mediaCard = slots.pocketMediaCard {
                 mediaCard()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: 148)
+                    .frame(maxHeight: .infinity)
             } else {
                 mediaPlaceholderCard
+                    .frame(width: 148)
+                    .frame(maxHeight: .infinity)
             }
 
             if let focusDevCard = slots.pocketFocusDevCard {
                 focusDevCard()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: 162)
+                    .frame(maxHeight: .infinity)
             } else {
                 focusAndDevPlaceholderCard
+                    .frame(width: 162)
+                    .frame(maxHeight: .infinity)
             }
         }
     }
 
     private var shelfPlaceholderCard: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
+        VStack(alignment: .leading, spacing: DesignTokens.s4) {
             cardHeader(title: "一時置き場", color: DesignTokens.shelfMint)
 
-            VStack(spacing: DesignTokens.s8) {
+            VStack(spacing: DesignTokens.s4) {
                 Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(state.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.secondaryText)
-                Text(state.isDraggingOverPanel ? "ここにドロップ（参照 / コピー）" : "空のシェルフ")
+                Text(state.isDraggingOverPanel ? "ここにドロップ（参照）" : "空のシェルフ")
                     .font(DesignTokens.captionFont)
                     .foregroundStyle(state.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.secondaryText)
                     .multilineTextAlignment(.center)
@@ -171,13 +180,13 @@ public struct PocketExpandedShellView: View {
                     .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.tertiaryText)
             }
-            .padding(DesignTokens.s8)
+            .padding(DesignTokens.s4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(
                 RoundedRectangle(
                     cornerRadius: DesignTokens.concentricRadius(
                         outer: DesignTokens.expandedOuterRadius - DesignTokens.innerCardPadding,
-                        inset: DesignTokens.s8,
+                        inset: DesignTokens.s4,
                         minimum: 8
                     ),
                     style: .continuous
@@ -190,7 +199,7 @@ public struct PocketExpandedShellView: View {
                 )
             )
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .concentricCardSurface(increaseContrast: increaseContrast)
         .accessibilityElement(children: .combine)
@@ -198,19 +207,19 @@ public struct PocketExpandedShellView: View {
     }
 
     private var mediaPlaceholderCard: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
+        VStack(alignment: .leading, spacing: DesignTokens.s4) {
             cardHeader(title: "音楽", color: DesignTokens.mediaPurple)
 
             Spacer(minLength: 0)
 
-            VStack(spacing: DesignTokens.s8) {
+            VStack(spacing: DesignTokens.s4) {
                 Image(systemName: "music.note")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(DesignTokens.mediaPurple.opacity(0.85))
                 Text("未接続")
-                    .font(DesignTokens.bodyFont)
+                    .font(DesignTokens.captionFont)
                     .foregroundStyle(DesignTokens.primaryText)
-                Text("公開 API 連携（段階 3）")
+                Text("公開 API（段階 3）")
                     .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.tertiaryText)
             }
@@ -218,7 +227,7 @@ public struct PocketExpandedShellView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .concentricCardSurface(increaseContrast: increaseContrast)
         .accessibilityElement(children: .combine)
@@ -226,17 +235,17 @@ public struct PocketExpandedShellView: View {
     }
 
     private var focusAndDevPlaceholderCard: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
+        VStack(alignment: .leading, spacing: DesignTokens.s4) {
             cardHeader(title: "集中タイマー", color: DesignTokens.focusAmber)
 
             Spacer(minLength: 0)
 
-            VStack(spacing: DesignTokens.s4) {
+            VStack(spacing: 2) {
                 Text("25:00")
                     .font(DesignTokens.timerLargeFont)
                     .foregroundStyle(DesignTokens.focusAmber)
                 Text("待機中")
-                    .font(DesignTokens.captionFont)
+                    .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.secondaryText)
             }
             .frame(maxWidth: .infinity)
@@ -244,20 +253,20 @@ public struct PocketExpandedShellView: View {
             Spacer(minLength: 0)
 
             // Dev status badge (never fabricates usage/token stats per Spec §2.10).
-            HStack(spacing: DesignTokens.s8) {
+            HStack(spacing: DesignTokens.s4) {
                 Text("待機中")
-                    .font(DesignTokens.captionFont)
+                    .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.devBlue)
                 Spacer(minLength: 0)
                 Circle()
                     .fill(DesignTokens.devBlue.opacity(0.65))
-                    .frame(width: 6, height: 6)
+                    .frame(width: 5, height: 5)
                 Text("AI / IDE —")
                     .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.secondaryText)
             }
             .padding(.horizontal, DesignTokens.s8)
-            .padding(.vertical, DesignTokens.s8)
+            .padding(.vertical, 5)
             .background(
                 Capsule()
                     .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
@@ -270,7 +279,7 @@ public struct PocketExpandedShellView: View {
                     )
             )
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .concentricCardSurface(increaseContrast: increaseContrast)
         .accessibilityElement(children: .combine)
@@ -281,10 +290,10 @@ public struct PocketExpandedShellView: View {
         HStack(spacing: DesignTokens.s4) {
             Circle()
                 .fill(color)
-                .frame(width: 6, height: 6)
+                .frame(width: 5, height: 5)
                 .accessibilityHidden(true)
             Text(title)
-                .font(DesignTokens.captionFont)
+                .font(DesignTokens.microFont)
                 .foregroundStyle(DesignTokens.secondaryText)
             Spacer(minLength: 0)
         }

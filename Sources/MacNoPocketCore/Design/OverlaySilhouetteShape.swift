@@ -103,77 +103,48 @@ public struct OverlaySilhouetteShape: Shape, Sendable {
         return path
     }
 
+    /// Bezel-integrated Dynamic Island expansion silhouette:
+    /// Concave top ears smoothly flare from the top bezel down into vertical sides and
+    /// concentric bottom corners, allowing tabs and controls to sit flush beside the hardware notch.
     private func expandedNotchedPath(in rect: CGRect) -> CGPath {
         let w = rect.width
         let h = rect.height
-        let midX = rect.midX
-        let bodyTop = min(max(0, notchHeight), h * 0.35)
-        let bodyHeight = h - bodyTop
-
-        let topR = min(bottomCornerRadius, bodyHeight / 2)
-        let botR = min(bottomCornerRadius, bodyHeight / 2)
-
-        let rawStemHalf = notchWidth / 2 + DesignTokens.expandedNotchStemMargin
-        let maxStemHalf = max(0, w / 2 - topR - DesignTokens.s16)
-        let stemHalf = min(rawStemHalf, maxStemHalf)
-        let maxFlare = max(0, w / 2 - stemHalf - topR)
-        let flare = min(shoulderRadius * 1.4, maxFlare)
-
-        let stemLeft = midX - stemHalf
-        let stemRight = midX + stemHalf
+        let ear = min(shoulderRadius, max(8, notchHeight * 0.45), w * 0.08)
+        let botR = min(bottomCornerRadius, h * 0.40, (w - 2 * ear) / 2)
 
         let path = CGMutablePath()
-        // Start on top bezel hugging left side of camera notch
-        path.move(to: CGPoint(x: stemLeft, y: 0))
-        path.addLine(to: CGPoint(x: stemRight, y: 0))
-
-        // Right concave neck flaring smoothly out to the horizontal panel top edge
+        // Start at top-left bezel flare
+        path.move(to: CGPoint(x: 0, y: 0))
+        // Concave upper-left shoulder curving seamlessly down into left panel edge
         path.addCurve(
-            to: CGPoint(x: stemRight + flare, y: bodyTop),
-            control1: CGPoint(x: stemRight, y: bodyTop * 0.58),
-            control2: CGPoint(x: stemRight + flare * 0.42, y: bodyTop)
+            to: CGPoint(x: ear, y: ear),
+            control1: CGPoint(x: ear * 0.60, y: 0),
+            control2: CGPoint(x: ear, y: ear * 0.40)
         )
-
-        // Top-right body edge and corner
-        path.addLine(to: CGPoint(x: w - topR, y: bodyTop))
+        // Left vertical edge down to bottom-left corner
+        path.addLine(to: CGPoint(x: ear, y: h - botR))
+        // Continuous bottom-left corner
         path.addCurve(
-            to: CGPoint(x: w, y: bodyTop + topR),
-            control1: CGPoint(x: w - topR * 0.40, y: bodyTop),
-            control2: CGPoint(x: w, y: bodyTop + topR * 0.40)
+            to: CGPoint(x: ear + botR, y: h),
+            control1: CGPoint(x: ear, y: h - botR * 0.40),
+            control2: CGPoint(x: ear + botR * 0.40, y: h)
         )
-
-        // Right edge down to bottom-right corner
-        path.addLine(to: CGPoint(x: w, y: h - botR))
+        // Bottom edge
+        path.addLine(to: CGPoint(x: w - ear - botR, y: h))
+        // Continuous bottom-right corner
         path.addCurve(
-            to: CGPoint(x: w - botR, y: h),
-            control1: CGPoint(x: w, y: h - botR * 0.40),
-            control2: CGPoint(x: w - botR * 0.40, y: h)
+            to: CGPoint(x: w - ear, y: h - botR),
+            control1: CGPoint(x: w - ear - botR * 0.40, y: h),
+            control2: CGPoint(x: w - ear, y: h - botR * 0.40)
         )
-
-        // Bottom edge to bottom-left corner
-        path.addLine(to: CGPoint(x: botR, y: h))
+        // Right vertical edge up to concave shoulder
+        path.addLine(to: CGPoint(x: w - ear, y: ear))
+        // Concave upper-right shoulder flaring back out to top bezel
         path.addCurve(
-            to: CGPoint(x: 0, y: h - botR),
-            control1: CGPoint(x: botR * 0.40, y: h),
-            control2: CGPoint(x: 0, y: h - botR * 0.40)
+            to: CGPoint(x: w, y: 0),
+            control1: CGPoint(x: w - ear, y: ear * 0.40),
+            control2: CGPoint(x: w - ear * 0.60, y: 0)
         )
-
-        // Left edge up to top-left corner
-        path.addLine(to: CGPoint(x: 0, y: bodyTop + topR))
-        path.addCurve(
-            to: CGPoint(x: topR, y: bodyTop),
-            control1: CGPoint(x: 0, y: bodyTop + topR * 0.40),
-            control2: CGPoint(x: topR * 0.40, y: bodyTop)
-        )
-
-        // Top-left edge meeting the left concave neck back up to bezel
-        path.addLine(to: CGPoint(x: stemLeft - flare, y: bodyTop))
-        path.addCurve(
-            to: CGPoint(x: stemLeft, y: 0),
-            control1: CGPoint(x: stemLeft - flare * 0.42, y: bodyTop),
-            control2: CGPoint(x: stemLeft, y: bodyTop * 0.58)
-        )
-
         path.closeSubpath()
         return path
     }

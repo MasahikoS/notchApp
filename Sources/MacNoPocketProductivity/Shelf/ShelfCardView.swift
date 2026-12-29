@@ -33,14 +33,14 @@ public struct ShelfCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.s8) {
+        VStack(alignment: .leading, spacing: DesignTokens.s4) {
             HStack(spacing: DesignTokens.s4) {
                 Circle()
                     .fill(DesignTokens.shelfMint)
-                    .frame(width: 6, height: 6)
+                    .frame(width: 5, height: 5)
                     .accessibilityHidden(true)
                 Text("一時置き場")
-                    .font(DesignTokens.captionFont)
+                    .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.secondaryText)
 
                 Spacer(minLength: 0)
@@ -62,7 +62,7 @@ public struct ShelfCardView: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DesignTokens.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -74,7 +74,7 @@ public struct ShelfCardView: View {
                         store.clearAll()
                     } label: {
                         Image(systemName: "trash")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(DesignTokens.tertiaryText)
                     }
                     .buttonStyle(.plain)
@@ -96,7 +96,7 @@ public struct ShelfCardView: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .concentricCardSurface(increaseContrast: increaseContrast)
         .quickLookPreview($store.quickLookURL)
@@ -109,9 +109,9 @@ public struct ShelfCardView: View {
     }
 
     private var emptyDropZone: some View {
-        VStack(spacing: DesignTokens.s8) {
+        VStack(spacing: DesignTokens.s4) {
             Image(systemName: "tray.and.arrow.down")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(shellState.isDraggingOverPanel ? DesignTokens.shelfMint : DesignTokens.secondaryText)
             Text(shellState.isDraggingOverPanel ? "ここにドロップ（参照）" : "ドロップまたは + で追加")
                 .font(DesignTokens.captionFont)
@@ -122,13 +122,13 @@ public struct ShelfCardView: View {
                 .foregroundStyle(DesignTokens.tertiaryText)
                 .multilineTextAlignment(.center)
         }
-        .padding(DesignTokens.s8)
+        .padding(DesignTokens.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(
             RoundedRectangle(
                 cornerRadius: DesignTokens.concentricRadius(
                     outer: DesignTokens.expandedOuterRadius - DesignTokens.innerCardPadding,
-                    inset: DesignTokens.s8,
+                    inset: DesignTokens.s4,
                     minimum: 8
                 ),
                 style: .continuous
@@ -145,41 +145,38 @@ public struct ShelfCardView: View {
     }
 
     private func shelfRow(_ item: ShelfItem) -> some View {
-        HStack(spacing: DesignTokens.s8) {
-            Image(nsImage: store.icon(for: item))
-                .resizable()
-                .scaledToFit()
-                .frame(width: 22, height: 22)
-                .opacity(item.existsOnDisk ? 1.0 : 0.45)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.displayName)
-                    .font(DesignTokens.captionFont)
-                    .foregroundStyle(item.existsOnDisk ? DesignTokens.primaryText : DesignTokens.errorRed)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(item.existsOnDisk ? item.formattedSize : "元ファイルが見つかりません")
-                    .font(DesignTokens.microFont.monospacedDigit())
-                    .foregroundStyle(DesignTokens.tertiaryText)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 4) {
+        HStack(spacing: 6) {
+            Button {
                 if item.existsOnDisk {
-                    Button {
-                        store.quickLookURL = item.url
-                    } label: {
-                        Image(systemName: "eye")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(DesignTokens.secondaryText)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Quick Look プレビュー")
-                    .accessibilityLabel("\(item.displayName)をプレビュー")
+                    store.quickLookURL = item.url
                 }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(nsImage: store.icon(for: item))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                        .opacity(item.existsOnDisk ? 1.0 : 0.45)
 
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.displayName)
+                            .font(DesignTokens.captionFont)
+                            .foregroundStyle(item.existsOnDisk ? DesignTokens.primaryText : DesignTokens.errorRed)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(item.existsOnDisk ? item.formattedSize : "元ファイルが見つかりません")
+                            .font(DesignTokens.microFont.monospacedDigit())
+                            .foregroundStyle(DesignTokens.tertiaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("クリックで Quick Look プレビュー")
+
+            HStack(spacing: 3) {
                 Menu {
                     if item.existsOnDisk {
                         Button("Quick Look で表示") { store.quickLookURL = item.url }
@@ -206,7 +203,7 @@ public struct ShelfCardView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .frame(width: 16)
+                .frame(width: 15)
                 .accessibilityLabel("\(item.displayName)の操作メニュー")
 
                 Button {
@@ -221,10 +218,10 @@ public struct ShelfCardView: View {
                 .accessibilityLabel("\(item.displayName)を一覧から外す")
             }
         }
-        .padding(.horizontal, DesignTokens.s8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
         )
         .onDrag {

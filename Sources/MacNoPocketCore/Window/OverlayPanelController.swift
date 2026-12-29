@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// Non-activating borderless floating panel anchored at NSStatusWindowLevel (25).
@@ -292,7 +293,7 @@ public final class OverlayPanelController {
         geometryProvider.refresh()
         shellState.geometry = geometryProvider.currentGeometry
 
-        let targetFrame = shellState.geometry.expandedPanelFrame()
+        let targetFrame = shellState.geometry.expandedPanelFrame(for: shellState.selectedTab)
         panel.allowsKeyFocus = true
         panel.setFrame(targetFrame, display: true)
         containerView.updateTrackingAreas()
@@ -390,6 +391,10 @@ public final class OverlayPanelController {
             guard let self else { return }
             self.shellState.geometry = updated
             self.applyFrame(expanded: self.shellState.isExpanded)
+        }
+
+        shellState.onTabChanged = { [weak self] _ in
+            self?.resizePanelForTabChange()
         }
 
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -531,9 +536,25 @@ public final class OverlayPanelController {
 
     private func applyFrame(expanded: Bool) {
         let frame = expanded
-            ? shellState.geometry.expandedPanelFrame()
+            ? shellState.geometry.expandedPanelFrame(for: shellState.selectedTab)
             : shellState.geometry.collapsedPanelFrame()
         panel.setFrame(frame, display: true)
+        containerView.updateTrackingAreas()
+    }
+
+    private func resizePanelForTabChange() {
+        guard shellState.isExpanded else { return }
+        let targetFrame = shellState.geometry.expandedPanelFrame(for: shellState.selectedTab)
+        guard panel.frame != targetFrame else { return }
+        if accessibility.reduceMotion {
+            panel.setFrame(targetFrame, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.20
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+        }
         containerView.updateTrackingAreas()
     }
 

@@ -1,10 +1,15 @@
 import SwiftUI
 
-/// Top floating tab bar inside the expanded panel echoing `expanded_liquid_glass.jpg`.
-/// Uses SF Symbols + minimal module accent dots + Pin toggle + Settings button.
+/// Integrated Dynamic Island header strip.
+/// - Notched displays: sits flush inside the left and right wings beside the hardware camera notch
+///   (zero wasted vertical space below the notch).
+/// - Non-notched floating pill displays: renders as a single compact 32pt top strip.
 public struct PocketTabBarView: View {
     public let selectedTab: PocketTab
     public let isPinned: Bool
+    public let isNotched: Bool
+    public let notchWidth: CGFloat
+    public let notchHeight: CGFloat
     public let reduceTransparency: Bool
     public let increaseContrast: Bool
     public let onSelectTab: (PocketTab) -> Void
@@ -14,6 +19,9 @@ public struct PocketTabBarView: View {
     public init(
         selectedTab: PocketTab,
         isPinned: Bool,
+        isNotched: Bool = false,
+        notchWidth: CGFloat = 0,
+        notchHeight: CGFloat = DesignTokens.floatingExpandedHeaderHeight,
         reduceTransparency: Bool,
         increaseContrast: Bool,
         onSelectTab: @escaping (PocketTab) -> Void,
@@ -22,6 +30,9 @@ public struct PocketTabBarView: View {
     ) {
         self.selectedTab = selectedTab
         self.isPinned = isPinned
+        self.isNotched = isNotched
+        self.notchWidth = notchWidth
+        self.notchHeight = notchHeight
         self.reduceTransparency = reduceTransparency
         self.increaseContrast = increaseContrast
         self.onSelectTab = onSelectTab
@@ -30,20 +41,43 @@ public struct PocketTabBarView: View {
     }
 
     public var body: some View {
-        GlassControlGroup(
-            reduceTransparency: reduceTransparency,
-            increaseContrast: increaseContrast
-        ) {
-            HStack(spacing: DesignTokens.s4) {
+        let stripHeight = isNotched ? max(notchHeight, 30) : DesignTokens.floatingExpandedHeaderHeight
+
+        HStack(spacing: 0) {
+            // Left wing: 5 compact SF Symbol tab buttons
+            HStack(spacing: 2) {
                 ForEach(PocketTab.allCases) { tab in
                     tabButton(for: tab)
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                Rectangle()
-                    .fill(Color.white.opacity(increaseContrast ? 0.34 : 0.16))
-                    .frame(width: 1, height: 18)
-                    .padding(.horizontal, DesignTokens.s4)
-                    .accessibilityHidden(true)
+            if isNotched {
+                // Physical hardware notch clearance
+                Color.clear
+                    .frame(width: notchWidth + 8)
+            } else {
+                Spacer(minLength: DesignTokens.s8)
+            }
+
+            // Right wing: active tab label + Pin + Settings
+            HStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(selectedTab.accentColor)
+                        .frame(width: 5, height: 5)
+                    Text(selectedTab.title)
+                        .font(DesignTokens.microFont)
+                        .foregroundStyle(DesignTokens.secondaryText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule()
+                        .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
+                )
+                .accessibilityHidden(true)
 
                 iconActionButton(
                     systemImage: isPinned ? "pin.fill" : "pin",
@@ -65,7 +99,9 @@ public struct PocketTabBarView: View {
                     action: onOpenSettings
                 )
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(height: stripHeight)
     }
 
     private func tabButton(for tab: PocketTab) -> some View {
@@ -75,18 +111,30 @@ public struct PocketTabBarView: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: tab.systemImage)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
-                    .frame(width: 34, height: 28)
+                    .frame(width: 26, height: 22)
 
                 Circle()
                     .fill(tab.accentColor)
-                    .frame(width: 5, height: 5)
-                    .offset(x: -5, y: 4)
+                    .frame(width: 4, height: 4)
+                    .offset(x: -3, y: 2)
+                    .opacity(isSelected ? 1.0 : 0.72)
             }
             .background(
                 Capsule()
-                    .fill(isSelected ? Color.white.opacity(increaseContrast ? 0.24 : 0.14) : Color.clear)
+                    .fill(
+                        isSelected
+                            ? tab.accentColor.opacity(increaseContrast ? 0.34 : 0.24)
+                            : Color.clear
+                    )
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        isSelected ? tab.accentColor.opacity(0.45) : Color.clear,
+                        lineWidth: 0.6
+                    )
             )
             .contentShape(Capsule())
         }
@@ -109,12 +157,12 @@ public struct PocketTabBarView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
                 .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
+                .frame(width: 24, height: 22)
                 .background(
                     Circle()
-                        .fill(isActive ? tint.opacity(0.18) : Color.clear)
+                        .fill(isActive ? tint.opacity(0.22) : Color.white.opacity(0.05))
                 )
                 .contentShape(Circle())
         }

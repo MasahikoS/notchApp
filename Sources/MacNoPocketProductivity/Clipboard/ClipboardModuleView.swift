@@ -159,7 +159,7 @@ public struct ClipboardModuleView: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .padding(DesignTokens.s12)
+        .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
