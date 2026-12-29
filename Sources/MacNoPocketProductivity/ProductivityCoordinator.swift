@@ -1,38 +1,8 @@
 import Foundation
-import Observation
 import MacNoPocketCore
+import Observation
 
-public enum ProductivityToolTab: String, CaseIterable, Identifiable, Sendable {
-    case clipboard
-    case snippets
-    case ocr
-    case imageConverter
-    case pdfMerger
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .clipboard: return "履歴"
-        case .snippets: return "定型文"
-        case .ocr: return "OCR"
-        case .imageConverter: return "画像変換"
-        case .pdfMerger: return "PDF結合"
-        }
-    }
-
-    public var systemImage: String {
-        switch self {
-        case .clipboard: return "doc.on.clipboard"
-        case .snippets: return "text.badge.plus"
-        case .ocr: return "text.viewfinder"
-        case .imageConverter: return "photo.on.rectangle.angled"
-        case .pdfMerger: return "doc.append"
-        }
-    }
-}
-
-/// Coordinates all 6 Productivity modules and cross-module handoffs (Shelf -> OCR / Convert / PDF).
+/// Coordinates all 6 Productivity modules and cross-module handoffs using first-class `PocketTab`s.
 @Observable
 @MainActor
 public final class ProductivityCoordinator {
@@ -44,7 +14,8 @@ public final class ProductivityCoordinator {
     public let imageConverter: ImageConverterStore
     public let pdfMerger: PDFMergerStore
 
-    public var activeToolTab: ProductivityToolTab = .clipboard
+    /// Optional callback allowing hidden target tabs (e.g. OCR/Snippets) to auto-enable & open when invoked.
+    @ObservationIgnored public var onRequestOpenTab: ((PocketTab) -> Void)?
 
     private let shellState: PocketShellState
     private let haptics: HapticsService
@@ -76,40 +47,32 @@ public final class ProductivityCoordinator {
     public func handleDroppedFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         switch shellState.selectedTab {
-        case .tools:
-            switch activeToolTab {
-            case .ocr:
-                if let first = urls.first {
-                    Task { await ocr.recognize(url: first) }
-                }
-            case .imageConverter:
-                imageConverter.addFiles(urls)
-            case .pdfMerger:
-                pdfMerger.addFiles(urls)
-            case .clipboard, .snippets:
-                shelf.addFiles(urls)
+        case .ocr:
+            if let first = urls.first {
+                Task { await ocr.recognize(url: first) }
             }
+        case .imageConverter:
+            imageConverter.addFiles(urls)
+        case .pdfMerger:
+            pdfMerger.addFiles(urls)
         default:
             shelf.addFiles(urls)
         }
     }
 
     public func sendToOCR(url: URL) {
-        shellState.selectedTab = .tools
-        activeToolTab = .ocr
+        requestTab(.ocr)
         Task { await ocr.recognize(url: url) }
     }
 
     public func sendToImageConverter(url: URL) {
-        shellState.selectedTab = .tools
-        activeToolTab = .imageConverter
         imageConverter.addFiles([url])
+        requestTab(.imageConverter)
     }
 
     public func sendToPDFMerger(url: URL) {
-        shellState.selectedTab = .tools
-        activeToolTab = .pdfMerger
         pdfMerger.addFiles([url])
+        requestTab(.pdfMerger)
     }
 
     public func saveOCRResultAsSnippet(text: String) {
@@ -118,6 +81,14 @@ public final class ProductivityCoordinator {
             .first
             .map { String($0.prefix(24)) } ?? "OCR 抽出テキスト"
         snippets.add(title: previewTitle, body: text, category: "OCR")
-        activeToolTab = .snippets
+        requestTab(.snippets)
+    }
+
+    private func requestTab(_ tab: PocketTab) {
+        if let onRequestOpenTab {
+            onRequestOpenTab(tab)
+        } else {
+            shellState.selectedTab = tab
+        }
     }
 }

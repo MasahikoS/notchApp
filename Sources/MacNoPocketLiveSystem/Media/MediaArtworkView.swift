@@ -27,49 +27,53 @@ public struct MediaArtworkView: View {
     }
 
     public var body: some View {
-        let cornerRadius = max(10, size * 0.18)
+        let cornerRadius = min(10, max(6, size * 0.10))
         let isPlaying = track?.isPlaying == true
 
         ZStack(alignment: .leading) {
             if showVinylDisc {
                 vinylDisc
-                    .offset(x: isPlaying ? size * 0.28 : size * 0.08)
-                    .opacity(isPlaying ? 0.96 : 0.45)
+                    .offset(x: isPlaying ? size * 0.24 : size * 0.06)
+                    .opacity(isPlaying ? 0.94 : 0.42)
                     .animation(
-                        reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.16),
+                        MotionTokens.expand(reduceMotion: reduceMotion),
                         value: isPlaying
                     )
             }
 
-            sleeveContent(cornerRadius: cornerRadius)
+            sleeveContent
+                .aspectRatio(1, contentMode: .fit)
                 .frame(width: size, height: size)
+                .background(Color(red: 0.09, green: 0.10, blue: 0.14))
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.36),
-                                    Color.white.opacity(0.10),
-                                    palette.primary.opacity(0.32)
+                                    Color.white.opacity(0.32),
+                                    Color.white.opacity(0.08),
+                                    palette.primary.opacity(0.28)
                                 ],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: 0.85
+                            lineWidth: 0.75
                         )
                 )
-                .shadow(color: palette.glow.opacity(isPlaying ? 0.34 : 0.14), radius: isPlaying ? 12 : 6, y: 4)
+                .shadow(color: palette.glow.opacity(isPlaying ? 0.30 : 0.12), radius: isPlaying ? 10 : 5, y: 3)
         }
-        .frame(width: showVinylDisc ? size * 1.28 : size, height: size, alignment: .leading)
+        .frame(width: showVinylDisc ? size * 1.24 : size, height: size, alignment: .leading)
     }
 
     @ViewBuilder
-    private func sleeveContent(cornerRadius: CGFloat) -> some View {
+    private var sleeveContent: some View {
         if let data = track?.artworkPNGData, let nsImage = NSImage(data: data) {
             Image(nsImage: nsImage)
                 .resizable()
-                .scaledToFill()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ZStack {
                 LinearGradient(

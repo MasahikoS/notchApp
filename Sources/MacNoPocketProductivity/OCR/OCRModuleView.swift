@@ -76,8 +76,9 @@ public struct OCRModuleView: View {
 
             contentArea
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onChange(of: isEditorFocused) { _, focused in
             shellState.isTextInputActive = focused
         }

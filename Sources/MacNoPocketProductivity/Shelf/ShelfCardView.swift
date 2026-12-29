@@ -94,11 +94,12 @@ public struct ShelfCardView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .concentricCardSurface(increaseContrast: increaseContrast)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .quickLookPreview($store.quickLookURL)
         .onChange(of: store.quickLookURL) { _, newValue in
             shellState.isPopoverOrMenuPresented = (newValue != nil)

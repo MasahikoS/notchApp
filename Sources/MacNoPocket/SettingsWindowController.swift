@@ -111,7 +111,60 @@ private struct CoreSettingsView: View {
 
     var body: some View {
         Form {
-            Section("外観・Liquid Glass") {
+            Section("使用する機能（表示するタブ）") {
+                Text("初期状態は「一時置き場・音楽・PDF 結合・画像変換・クリップボード履歴」の 5 タブです。その他の機能はいつでも ON にしてタブバーに追加でき、並び順も変更できます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ForEach(Array(preferences.orderedTabs.enumerated()), id: \.element.id) { index, tab in
+                    let isEnabled = preferences.isTabEnabled(tab)
+                    let isSoleEnabled = isEnabled && preferences.enabledTabs.count <= 1
+                    HStack(spacing: 8) {
+                        Toggle(isOn: Binding(
+                            get: { preferences.isTabEnabled(tab) },
+                            set: { preferences.setTab(tab, enabled: $0) }
+                        )) {
+                            Label(tab.title, systemImage: tab.systemImage)
+                        }
+                        .disabled(isSoleEnabled)
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            preferences.moveTab(tab, direction: -1)
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index == 0)
+                        .accessibilityLabel("\(tab.title)を前へ移動")
+
+                        Button {
+                            preferences.moveTab(tab, direction: 1)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index == preferences.orderedTabs.count - 1)
+                        .accessibilityLabel("\(tab.title)を後ろへ移動")
+                    }
+                }
+
+                HStack {
+                    Text("表示中: \(preferences.visibleTabs.count) / \(PocketTab.allCases.count) タブ")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("デフォルト（5 タブ）に戻す") {
+                        preferences.resetTabsToDefault()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Section("外観・Liquid Glass・折りたたみ表示") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("スモーク濃度（可読性保護ティント）")
@@ -124,7 +177,14 @@ private struct CoreSettingsView: View {
                 }
 
                 Toggle("macOS 26 Tahoe で Clear ガラスを優先", isOn: $preferences.preferClearGlassOnTahoe)
-                Text("背景は真っ黒な不透明塗りつぶしにせず、背後の作業ウィンドウがわずかに透過・屈折する質感になります。macOS 14–15 では NSVisualEffectView（.hudWindow）へ自動フォールバックします。")
+
+                Picker("ノッチなし画面の閉状態", selection: $preferences.nonNotchedCollapsedStyle) {
+                    ForEach(NonNotchedCollapsedStyle.allCases) { style in
+                        Text(style.localizedTitle).tag(style)
+                    }
+                }
+
+                Text("物理ノッチがある画面では、閉状態は完全非表示（カーソル進入時のみ展開）になります。背景は真っ黒な不透明塗りつぶしにせず、背後の作業ウィンドウがわずかに透過・屈折する質感になります。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -220,7 +280,7 @@ private struct CoreSettingsView: View {
             }
 
             Section("天気（任意・初期 OFF / 外部通信ゼロ）") {
-                Toggle("天気を表示する（集中タブ上部）", isOn: $weatherStore.settings.isEnabled)
+                Toggle("天気データを取得する（天気タブ）", isOn: $weatherStore.settings.isEnabled)
 
                 if weatherStore.settings.isEnabled {
                     HStack {

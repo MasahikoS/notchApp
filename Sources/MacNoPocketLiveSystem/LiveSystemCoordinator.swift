@@ -2,8 +2,10 @@ import Foundation
 import MacNoPocketCore
 import Observation
 
-/// Coordinates all 6 Live & System modules and keeps `PocketShellState.collapsedStatus` synced
-/// without launching any permissions, network calls, or idle polling on launch.
+/// Coordinates all Live & System modules with strict power discipline:
+/// - Zero network calls, zero permission prompts, zero polling on launch.
+/// - Media polling & live timers run ONLY while expanded on `.media`.
+/// - On-demand refreshes fire ONLY for the currently active tab.
 @Observable
 @MainActor
 public final class LiveSystemCoordinator {
@@ -14,8 +16,6 @@ public final class LiveSystemCoordinator {
     public let systemStatus: SystemStatusStore
     public let voice: VoiceStore
     public let weather: WeatherStore
-
-    public var activeDevSubTab: DevSystemSubTab = .devStatus
 
     private let shellState: PocketShellState
     private let haptics: HapticsService
@@ -35,8 +35,6 @@ public final class LiveSystemCoordinator {
         self.systemStatus = SystemStatusStore()
         self.voice = VoiceStore()
         self.weather = WeatherStore()
-
-        wireCollapsedStatusCallbacks()
     }
 
     public func triggerFeedback() {
@@ -48,15 +46,15 @@ public final class LiveSystemCoordinator {
         if !expanded && voice.isRecording {
             voice.stopRecording()
         }
-        if expanded && shellState.selectedTab == .focus && weather.settings.canFetch {
-            Task { await weather.refreshIfNeeded(force: false) }
+        if expanded {
+            refreshActiveTabOnDemand(shellState.selectedTab)
         }
     }
 
     public func handleSelectedTabChanged(_ tab: PocketTab) {
         media.setPanelVisible(shellState.isExpanded, selectedTab: tab)
-        if shellState.isExpanded && tab == .focus && weather.settings.canFetch {
-            Task { await weather.refreshIfNeeded(force: false) }
+        if shellState.isExpanded {
+            refreshActiveTabOnDemand(tab)
         }
     }
 
@@ -72,23 +70,23 @@ public final class LiveSystemCoordinator {
         }
     }
 
-    private func wireCollapsedStatusCallbacks() {
-        focus.onCollapsedStatusChanged = { [weak self] remaining, progress, isRunning in
-            guard let self else { return }
-            self.shellState.collapsedStatus.focusRemainingText = remaining
-            self.shellState.collapsedStatus.focusProgress = progress
-            self.shellState.collapsedStatus.isFocusRunning = isRunning
-        }
-
-        media.onStatusChanged = { [weak self] isPlaying, shortTitle in
-            guard let self else { return }
-            self.shellState.collapsedStatus.isMediaPlaying = isPlaying
-            self.shellState.collapsedStatus.mediaShortTitle = shortTitle
-        }
-
-        devStatus.onActiveChanged = { [weak self] isActive in
-            guard let self else { return }
-            self.shellState.collapsedStatus.isDevRunning = isActive
+    private func refreshActiveTabOnDemand(_ tab: PocketTab) {
+        switch tab {
+        case .calendar:
+            calendar.refreshAuthorizationStatusOnly()
+            if calendar.authState == .authorized {
+                calendar.fetchUpcomingEvents()
+            }
+        case .system:
+            systemStatus.refresh()
+        case .devStatus:
+            devStatus.reloadJSONFileIfPresent()
+        case .weather:
+            if weather.settings.canFetch {
+                Task { await weather.refreshIfNeeded(force: false) }
+            }
+        default:
+            break
         }
     }
 }

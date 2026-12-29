@@ -54,37 +54,36 @@ public struct MediaModuleView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .concentricCardSurface(increaseContrast: increaseContrast)
-        .clipShape(
-            RoundedRectangle(
-                cornerRadius: DesignTokens.concentricRadius(
-                    outer: DesignTokens.expandedOuterRadius,
-                    inset: DesignTokens.innerCardPadding
-                ),
-                style: .continuous
-            )
-        )
+        .clipped()
         .onAppear {
             store.refreshOutputDevices()
             if store.hasUserRequestedConnection {
                 Task { await store.refreshNow() }
             }
         }
+        .onDisappear {
+            if store.isScrubbing {
+                store.isScrubbing = false
+                scrubFraction = nil
+            }
+        }
     }
 
     private func activePlayerView(track: MediaTrackSnapshot, palette: MediaPalette) -> some View {
-        HStack(spacing: 14) {
-            // Left: Album artwork with peeking vinyl disc & source badge
-            VStack(spacing: 6) {
+        let isLiveActive = shellState.isExpanded && track.isPlaying
+
+        return HStack(spacing: DesignTokens.s16) {
+            // Left: Uncropped square album artwork with subtle peeking vinyl disc & source badge
+            VStack(spacing: DesignTokens.s8) {
                 MediaArtworkView(
                     track: track,
                     palette: palette,
-                    size: 92,
+                    size: 96,
                     showVinylDisc: true,
                     reduceMotion: reduceMotion
                 )
 
-                HStack(spacing: 4) {
+                HStack(spacing: DesignTokens.s4) {
                     Circle()
                         .fill(track.source.badgeAccent)
                         .frame(width: 5, height: 5)
@@ -92,7 +91,7 @@ public struct MediaModuleView: View {
                         .font(DesignTokens.microFont)
                         .foregroundStyle(DesignTokens.secondaryText)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, DesignTokens.s8)
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
@@ -100,9 +99,9 @@ public struct MediaModuleView: View {
                 )
             }
 
-            // Right: Track metadata, live equalizer, glowing scrubber, transport & audio output
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
+            // Right: Track metadata, live equalizer, live scrubber, transport & audio output
+            VStack(alignment: .leading, spacing: DesignTokens.s8) {
+                HStack(alignment: .top, spacing: DesignTokens.s8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
                             .font(.system(size: 14.5, weight: .semibold))
@@ -110,7 +109,7 @@ public struct MediaModuleView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: DesignTokens.s4) {
                             Text(track.artist.isEmpty ? "不明なアーティスト" : track.artist)
                                 .font(DesignTokens.captionFont)
                                 .foregroundStyle(DesignTokens.secondaryText)
@@ -124,10 +123,10 @@ public struct MediaModuleView: View {
                         }
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: DesignTokens.s4)
 
                     MediaLiveEqualizerView(
-                        isPlaying: track.isPlaying,
+                        isPlaying: isLiveActive,
                         palette: palette,
                         reduceMotion: reduceMotion,
                         barCount: 6,
@@ -136,19 +135,19 @@ public struct MediaModuleView: View {
                     .padding(.top, 2)
                 }
 
-                // Interactive glowing scrubber
+                // Hover-independent live scrubber (stops completely while collapsed or paused)
                 scrubberSection(track: track, palette: palette)
 
                 Spacer(minLength: 0)
 
                 // Bottom control deck: Output selector | Glass Transport | Volume
-                HStack(spacing: 8) {
+                HStack(spacing: DesignTokens.s8) {
                     outputDeviceMenu
                         .frame(maxWidth: 136, alignment: .leading)
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: DesignTokens.s12) {
                         transportButton(systemImage: "backward.fill", size: 28, label: "前の曲") {
                             Task {
                                 await store.previousTrack()
@@ -210,16 +209,28 @@ public struct MediaModuleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, DesignTokens.s16)
+        .padding(.vertical, DesignTokens.s12)
     }
 
+    @ViewBuilder
     private func scrubberSection(track: MediaTrackSnapshot, palette: MediaPalette) -> some View {
-        let liveFraction = scrubFraction ?? track.progressFraction()
+        // Live 0.5s tick ONLY while expanded + playing + NOT actively scrubbing.
+        if shellState.isExpanded && track.isPlaying && scrubFraction == nil {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                scrubberBody(track: track, palette: palette, now: context.date)
+            }
+        } else {
+            scrubberBody(track: track, palette: palette, now: track.sampledAt)
+        }
+    }
+
+    private func scrubberBody(track: MediaTrackSnapshot, palette: MediaPalette, now: Date) -> some View {
+        let liveFraction = scrubFraction ?? track.progressFraction(at: now)
         let currentSec = track.duration > 0 ? liveFraction * track.duration : track.position
         let remainingSec = max(0, track.duration - currentSec)
 
-        return VStack(spacing: 4) {
+        return VStack(spacing: DesignTokens.s4) {
             GeometryReader { proxy in
                 let width = max(1, proxy.size.width)
                 let barHeight: CGFloat = (isHoveringScrubber || scrubFraction != nil) ? 6 : 4
@@ -251,7 +262,7 @@ public struct MediaModuleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 .contentShape(Rectangle())
                 .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.14)) {
+                    withAnimation(MotionTokens.micro(reduceMotion: reduceMotion)) {
                         isHoveringScrubber = hovering
                     }
                 }
@@ -259,6 +270,7 @@ public struct MediaModuleView: View {
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             guard track.duration > 0 else { return }
+                            store.isScrubbing = true
                             scrubFraction = min(1, max(0, value.location.x / width))
                         }
                         .onEnded { value in
@@ -266,6 +278,7 @@ public struct MediaModuleView: View {
                             let finalFrac = min(1, max(0, value.location.x / width))
                             let targetSec = finalFrac * track.duration
                             scrubFraction = nil
+                            store.isScrubbing = false
                             Task {
                                 await store.seek(to: targetSec)
                                 onFeedback()

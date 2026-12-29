@@ -1,7 +1,24 @@
 import Foundation
 import Observation
 
-/// Local-only user preferences for Core appearance and interaction behavior.
+/// Resting visual trigger style for external/non-notched displays (where no physical notch exists).
+public enum NonNotchedCollapsedStyle: String, CaseIterable, Codable, Sendable, Identifiable {
+    case minimalHandle
+    case hidden
+
+    public var id: String { rawValue }
+
+    public var localizedTitle: String {
+        switch self {
+        case .minimalHandle:
+            return "極小ハンドル（ステータスバー中央）"
+        case .hidden:
+            return "完全非表示（画面上端中央ホバーで展開）"
+        }
+    }
+}
+
+/// Local-only user preferences for Core appearance, tab visibility/ordering, and interaction behavior.
 @Observable
 @MainActor
 public final class CorePreferences {
@@ -13,9 +30,13 @@ public final class CorePreferences {
         static let isHapticsEnabled = "MacNoPocket.isHapticsEnabled"
         static let displaySelectionMode = "MacNoPocket.displaySelectionMode"
         static let hideInFullScreen = "MacNoPocket.hideInFullScreen"
+        static let nonNotchedCollapsedStyle = "MacNoPocket.nonNotchedCollapsedStyle"
+        static let orderedTabs = "MacNoPocket.orderedTabs.v2"
+        static let enabledTabs = "MacNoPocket.enabledTabs.v2"
     }
 
     private let defaults: UserDefaults
+    @ObservationIgnored public var onVisibleTabsChanged: (([PocketTab]) -> Void)?
 
     public var glassSmokeIntensity: Double {
         didSet {
@@ -34,7 +55,7 @@ public final class CorePreferences {
         }
     }
 
-    /// Hover enter delay before expanding (Spec §4 default: 0.1–0.15s).
+    /// Hover enter delay before expanding (default: 0.12s).
     public var hoverOpenDelay: Double {
         didSet {
             let clamped = min(0.50, max(0.05, hoverOpenDelay))
@@ -46,7 +67,7 @@ public final class CorePreferences {
         }
     }
 
-    /// Exit hysteresis before collapsing (Spec §4 default: ~300ms).
+    /// Exit hysteresis before collapsing (default: 0.25s — within 200–300ms spec).
     public var hoverExitHysteresis: Double {
         didSet {
             let clamped = min(1.0, max(0.15, hoverExitHysteresis))
@@ -76,6 +97,35 @@ public final class CorePreferences {
         }
     }
 
+    public var nonNotchedCollapsedStyle: NonNotchedCollapsedStyle {
+        didSet {
+            defaults.set(nonNotchedCollapsedStyle.rawValue, forKey: Keys.nonNotchedCollapsedStyle)
+        }
+    }
+
+    public var orderedTabs: [PocketTab] {
+        didSet {
+            persistTabs()
+            onVisibleTabsChanged?(visibleTabs)
+        }
+    }
+
+    public var enabledTabs: Set<PocketTab> {
+        didSet {
+            if enabledTabs.isEmpty {
+                enabledTabs = [orderedTabs.first ?? .shelf]
+                return
+            }
+            persistTabs()
+            onVisibleTabsChanged?(visibleTabs)
+        }
+    }
+
+    public var visibleTabs: [PocketTab] {
+        let filtered = orderedTabs.filter { enabledTabs.contains($0) }
+        return filtered.isEmpty ? [orderedTabs.first ?? .shelf] : filtered
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
@@ -87,7 +137,7 @@ public final class CorePreferences {
         let storedDelay = defaults.object(forKey: Keys.hoverOpenDelay) as? Double ?? 0.12
         self.hoverOpenDelay = min(0.50, max(0.05, storedDelay))
 
-        let storedHysteresis = defaults.object(forKey: Keys.hoverExitHysteresis) as? Double ?? 0.30
+        let storedHysteresis = defaults.object(forKey: Keys.hoverExitHysteresis) as? Double ?? 0.25
         self.hoverExitHysteresis = min(1.0, max(0.15, storedHysteresis))
 
         self.isHapticsEnabled = defaults.object(forKey: Keys.isHapticsEnabled) as? Bool ?? true
@@ -97,5 +147,66 @@ public final class CorePreferences {
         self.displaySelectionMode = storedDisplay
 
         self.hideInFullScreen = defaults.object(forKey: Keys.hideInFullScreen) as? Bool ?? false
+
+        let storedNonNotched = defaults.string(forKey: Keys.nonNotchedCollapsedStyle)
+            .flatMap(NonNotchedCollapsedStyle.init(rawValue:)) ?? .minimalHandle
+        self.nonNotchedCollapsedStyle = storedNonNotched
+
+        // Load saved tab order (auto-append any newly introduced cases).
+        var loadedOrder: [PocketTab] = []
+        if let rawOrder = defaults.array(forKey: Keys.orderedTabs) as? [String] {
+            for raw in rawOrder {
+                if let tab = PocketTab(rawValue: raw), !loadedOrder.contains(tab) {
+                    loadedOrder.append(tab)
+                }
+            }
+        }
+        for tab in PocketTab.allCases where !loadedOrder.contains(tab) {
+            loadedOrder.append(tab)
+        }
+        self.orderedTabs = loadedOrder
+
+        // Load saved enabled tab set (defaults strictly to the 5 core tabs).
+        if let rawEnabled = defaults.array(forKey: Keys.enabledTabs) as? [String] {
+            let parsed = Set(rawEnabled.compactMap(PocketTab.init(rawValue:)))
+            self.enabledTabs = parsed.isEmpty ? Set(PocketTab.defaultVisibleTabs) : parsed
+        } else {
+            self.enabledTabs = Set(PocketTab.defaultVisibleTabs)
+        }
+    }
+
+    public func isTabEnabled(_ tab: PocketTab) -> Bool {
+        enabledTabs.contains(tab)
+    }
+
+    public func setTab(_ tab: PocketTab, enabled: Bool) {
+        if enabled {
+            enabledTabs.insert(tab)
+        } else if enabledTabs.count > 1 {
+            enabledTabs.remove(tab)
+        }
+    }
+
+    public func ensureTabEnabled(_ tab: PocketTab) {
+        if !enabledTabs.contains(tab) {
+            enabledTabs.insert(tab)
+        }
+    }
+
+    public func moveTab(_ tab: PocketTab, direction: Int) {
+        guard let index = orderedTabs.firstIndex(of: tab) else { return }
+        let target = index + direction
+        guard target >= 0, target < orderedTabs.count else { return }
+        orderedTabs.swapAt(index, target)
+    }
+
+    public func resetTabsToDefault() {
+        orderedTabs = PocketTab.allCases
+        enabledTabs = Set(PocketTab.defaultVisibleTabs)
+    }
+
+    private func persistTabs() {
+        defaults.set(orderedTabs.map(\.rawValue), forKey: Keys.orderedTabs)
+        defaults.set(orderedTabs.filter { enabledTabs.contains($0) }.map(\.rawValue), forKey: Keys.enabledTabs)
     }
 }

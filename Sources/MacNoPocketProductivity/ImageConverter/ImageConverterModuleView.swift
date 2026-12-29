@@ -194,10 +194,16 @@ public struct ImageConverterModuleView: View {
                 }
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onChange(of: isDimensionFocused) { _, focused in
             shellState.isTextInputActive = focused
+        }
+        .onDisappear {
+            if isDimensionFocused {
+                shellState.isTextInputActive = false
+            }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleDrop(providers)

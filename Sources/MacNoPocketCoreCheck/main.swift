@@ -138,30 +138,56 @@ private func runChecks() {
     expect(DesignTokens.concentricRadius(outer: 22, inset: 10) == 12, "Concentric radius 22 - 10 == 12")
     expect(DesignTokens.concentricRadius(outer: 16, inset: 10) == 10, "Concentric radius clamps to minimum 10")
 
-    // 6b. Dynamic Island tab-adaptive expanded sizing
-    let pocketExpanded = primaryGeo.expandedPanelFrame(for: .pocket)
-    let toolsExpanded = primaryGeo.expandedPanelFrame(for: .tools)
-    expect(pocketExpanded.height < toolsExpanded.height, "Pocket tab is more compact vertically than Tools tab (\(pocketExpanded.height) < \(toolsExpanded.height))")
-    expect(pocketExpanded.height == 38 + DesignTokens.compactExpandedBodySize.height, "Notched Pocket height equals notchHeight + compact body (got \(pocketExpanded.height))")
-    expect(toolsExpanded.height == 38 + DesignTokens.toolsExpandedBodySize.height, "Notched Tools height equals notchHeight + tools body (got \(toolsExpanded.height))")
+    // 6b. Unified fixed panel size & top-center anchor across ALL 13 tabs
+    let expectedFixedFrame = primaryGeo.fixedPanelFrame()
+    var allSizesIdentical = true
+    var allTopAnchored = true
+    for tab in PocketTab.allCases {
+        let f = primaryGeo.expandedPanelFrame(for: tab)
+        if f != expectedFixedFrame { allSizesIdentical = false }
+        if f.maxY != primaryGeo.screenFrame.maxY { allTopAnchored = false }
+    }
+    expect(allSizesIdentical, "All 13 tabs share the exact same unified fixed panel frame")
+    expect(allTopAnchored, "All expanded panels remain anchored flush to top bezel")
+    expect(primaryGeo.topSafeInset() > primaryGeo.notchHeight, "Top Safe Inset strictly clears physical notch height")
+    expect(primaryCollapsed.width == primaryGeo.notchWidth, "Notched collapsed trigger strictly matches physical notch width (zero protruding wings)")
+
+    // 6c. CorePreferences default 5 tabs, persistence, disable guard, reorder & reset
+    let prefSuite = "MacNoPocketCoreCheck.Prefs.\(UUID().uuidString)"
+    let testDefaults = UserDefaults(suiteName: prefSuite) ?? .standard
+    let testPrefs = CorePreferences(defaults: testDefaults)
+    let expectedDefaults: [PocketTab] = [.shelf, .media, .pdfMerger, .imageConverter, .clipboard]
+    expect(testPrefs.visibleTabs == expectedDefaults, "Default visibleTabs strictly equals the 5 core tabs (got \(testPrefs.visibleTabs.map(\.rawValue)))")
+    testPrefs.setTab(.snippets, enabled: true)
+    expect(testPrefs.isTabEnabled(.snippets) && testPrefs.visibleTabs.count == 6, "Enabling Snippets adds it to visibleTabs")
+    testPrefs.moveTab(.snippets, direction: -1)
+    let reloadedPrefs = CorePreferences(defaults: testDefaults)
+    expect(reloadedPrefs.isTabEnabled(.snippets) && reloadedPrefs.orderedTabs == testPrefs.orderedTabs, "Tab visibility & order persist across reload")
+    for tab in PocketTab.allCases {
+        reloadedPrefs.setTab(tab, enabled: false)
+    }
+    expect(reloadedPrefs.enabledTabs.count == 1, "At least one tab always remains enabled")
+    reloadedPrefs.resetTabsToDefault()
+    expect(reloadedPrefs.visibleTabs == expectedDefaults, "resetTabsToDefault restores exact 5 core tabs")
+    testDefaults.removePersistentDomain(forName: prefSuite)
+
+    // 6d. PocketShellState navigates strictly within visibleTabs
+    state.visibleTabs = [.shelf, .media, .clipboard]
+    state.selectedTab = .shelf
+    state.selectNextTab()
+    expect(state.selectedTab == .media, "selectNextTab moves within visibleTabs")
+    state.selectTab(shortcutDigit: 3)
+    expect(state.selectedTab == .clipboard, "⌘3 maps to 3rd visible tab")
+    state.selectPreviousTab()
+    expect(state.selectedTab == .media, "selectPreviousTab moves back within visibleTabs")
+    state.visibleTabs = [.shelf, .pdfMerger]
+    expect(state.selectedTab == .shelf, "Removing selected tab from visibleTabs falls back safely to first visible tab")
 
     // 7. Non-solid-black tint guard
     let smoke = DesignTokens.glassSmokeNSColor(smokeIntensity: 0.56, increaseContrast: false)
     expect(smoke.alphaComponent > 0.25 && smoke.alphaComponent < 0.78, "Smoke tint stays translucent (alpha=\(smoke.alphaComponent))")
 
     // 8. OverlaySilhouetteShape non-empty CGPath
-    let collapsedShape = OverlaySilhouetteShape(
-        isNotched: true,
-        isExpanded: false,
-        notchWidth: 200,
-        notchHeight: 38,
-        shoulderRadius: DesignTokens.collapsedNotchShoulderRadius,
-        bottomCornerRadius: DesignTokens.collapsedNotchBottomRadius
-    )
-    let collapsedPath = collapsedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 328, height: 38), isFlipped: false)
-    expect(collapsedPath.contains(CGPoint(x: 164, y: 19)), "Collapsed notched silhouette contains center point")
-    expect(!collapsedPath.contains(CGPoint(x: 2, y: 2)), "Collapsed notched silhouette excludes bottom-left outside corner for click-through")
-
     let expandedShape = OverlaySilhouetteShape(
         isNotched: true,
         isExpanded: true,
@@ -170,11 +196,10 @@ private func runChecks() {
         shoulderRadius: DesignTokens.expandedNotchShoulderRadius,
         bottomCornerRadius: DesignTokens.expandedOuterRadius
     )
-    let expandedPath = expandedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 564, height: 200), isFlipped: false)
-    expect(expandedPath.contains(CGPoint(x: 282, y: 100)), "Expanded notched silhouette contains panel interior")
-    expect(expandedPath.contains(CGPoint(x: 60, y: 182)), "Expanded notched silhouette contains left notch-wing header area")
+    let expandedPath = expandedShape.appKitCGPath(in: CGRect(x: 0, y: 0, width: 588, height: 292), isFlipped: false)
+    expect(expandedPath.contains(CGPoint(x: 294, y: 146)), "Expanded notched silhouette contains panel interior")
     expect(!expandedPath.contains(CGPoint(x: 2, y: 2)), "Expanded notched silhouette excludes bottom-left corner exterior for click-through")
-    expect(!expandedPath.contains(CGPoint(x: 2, y: 100)), "Expanded notched silhouette excludes left exterior outside concave ear")
+    expect(!expandedPath.contains(CGPoint(x: 2, y: 146)), "Expanded notched silhouette excludes left exterior outside concave ear")
 
     if failures.isEmpty {
         print("All MacNoPocketCoreCheck assertions passed.")

@@ -21,12 +21,22 @@ public struct SnippetModuleView: View {
         store: SnippetStore,
         shellState: PocketShellState,
         increaseContrast: Bool,
+        initialIsEditing: Bool = false,
+        initialDraftTitle: String = "",
+        initialDraftKeyword: String = "",
+        initialDraftCategory: String = "一般",
+        initialDraftBody: String = "",
         onFeedback: @escaping () -> Void
     ) {
         self.store = store
         self.shellState = shellState
         self.increaseContrast = increaseContrast
         self.onFeedback = onFeedback
+        self._isEditing = State(initialValue: initialIsEditing)
+        self._draftTitle = State(initialValue: initialDraftTitle)
+        self._draftKeyword = State(initialValue: initialDraftKeyword)
+        self._draftCategory = State(initialValue: initialDraftCategory)
+        self._draftBody = State(initialValue: initialDraftBody)
     }
 
     public var body: some View {
@@ -37,8 +47,9 @@ public struct SnippetModuleView: View {
                 listView
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onChange(of: isInputFocused) { _, focused in
             shellState.isTextInputActive = focused
         }
@@ -50,9 +61,9 @@ public struct SnippetModuleView: View {
     }
 
     private var listView: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: DesignTokens.s8) {
             HStack(spacing: DesignTokens.s8) {
-                HStack(spacing: 6) {
+                HStack(spacing: DesignTokens.s4) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
                         .foregroundStyle(DesignTokens.tertiaryText)
@@ -63,7 +74,7 @@ public struct SnippetModuleView: View {
                         .focused($isInputFocused)
                 }
                 .padding(.horizontal, DesignTokens.s8)
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignTokens.s4)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
@@ -77,6 +88,7 @@ public struct SnippetModuleView: View {
                 }
                 .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan, compact: true))
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             if !store.categories.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -87,6 +99,7 @@ public struct SnippetModuleView: View {
                         }
                     }
                 }
+                .frame(height: 24)
             }
 
             let filtered = store.filteredSnippets(query: query, category: selectedCategory)
@@ -101,6 +114,7 @@ public struct SnippetModuleView: View {
                 ) {
                     startNewSnippet()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if filtered.isEmpty {
                 Spacer(minLength: 0)
                 Text("条件に一致する定型文がありません")
@@ -116,8 +130,10 @@ public struct SnippetModuleView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var editorView: some View {
@@ -130,7 +146,9 @@ public struct SnippetModuleView: View {
                 Text("{{date}} {{date_jp}} {{time}} {{clipboard}}")
                     .font(DesignTokens.microFont)
                     .foregroundStyle(DesignTokens.tertiaryText)
+                    .lineLimit(1)
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: DesignTokens.s8) {
                 TextField("タイトル", text: $draftTitle)
@@ -140,19 +158,21 @@ public struct SnippetModuleView: View {
                 TextField("短縮キーワード（任意）", text: $draftKeyword)
                     .textFieldStyle(.roundedBorder)
                     .font(DesignTokens.captionFont)
-                    .frame(width: 140)
+                    .frame(width: 132)
                     .focused($isInputFocused)
                 TextField("カテゴリ", text: $draftCategory)
                     .textFieldStyle(.roundedBorder)
                     .font(DesignTokens.captionFont)
-                    .frame(width: 100)
+                    .frame(width: 96)
                     .focused($isInputFocused)
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             TextEditor(text: $draftBody)
                 .font(DesignTokens.bodyFont)
                 .scrollContentBackground(.hidden)
-                .padding(6)
+                .padding(DesignTokens.s4)
+                .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
@@ -175,7 +195,9 @@ public struct SnippetModuleView: View {
                 .buttonStyle(PocketAccentButtonStyle(accent: DesignTokens.toolsCyan))
                 .disabled(draftTitle.trimmingCharacters(in: .whitespaces).isEmpty || draftBody.isEmpty)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func categoryPill(title: String, category: String?) -> some View {

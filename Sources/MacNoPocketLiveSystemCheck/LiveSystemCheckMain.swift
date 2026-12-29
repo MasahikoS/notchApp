@@ -193,6 +193,18 @@ enum LiveSystemCheckMain {
         let est = sampleTrack.estimatedPosition(at: baseDate.addingTimeInterval(24))
         expect(abs(est - 84) < 0.01, "MediaTrackSnapshot interpolates position while playing (got \(est))")
         expect(MediaTrackSnapshot.formatTimestamp(84) == "1:24", "MediaTrackSnapshot formats 84s as 1:24")
+        let pausedTrack = MediaTrackSnapshot(
+            source: .appleMusic,
+            title: "Midnight City",
+            artist: "M83",
+            album: "Hurry Up, We're Dreaming",
+            duration: 243,
+            position: 60,
+            isPlaying: false,
+            sampledAt: baseDate
+        )
+        let pausedEst = pausedTrack.estimatedPosition(at: baseDate.addingTimeInterval(45))
+        expect(abs(pausedEst - 60) < 0.01, "MediaTrackSnapshot stays fixed while paused (got \(pausedEst))")
         let p1 = MediaPalette.forTrack(sampleTrack)
         let p2 = MediaPalette.forTrack(sampleTrack)
         expect(p1 == p2, "MediaPalette is deterministic for identical track metadata")

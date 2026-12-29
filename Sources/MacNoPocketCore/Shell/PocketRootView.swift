@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Callbacks injected by OverlayPanelController into the SwiftUI root view.
+/// Callbacks injected by OverlayPanelController into the single-instance SwiftUI root view.
 public struct PocketRootActions: Sendable {
     public var onToggleExpand: @MainActor () -> Void
     public var onSelectTab: @MainActor (PocketTab) -> Void
@@ -20,8 +20,14 @@ public struct PocketRootActions: Sendable {
     }
 }
 
-/// Root view rendered inside the transparent borderless `NSPanel`.
-/// Animates between collapsed resting bar/pill and expanded Liquid Glass shell anchored at top-center.
+/// Permanently mounted root view inside the fixed-frame transparent `NSPanel`.
+///
+/// Design invariants:
+/// 1. Single persistent `GlassSurfaceView` instance (never unmounted/recreated on tab switch or collapse).
+/// 2. Top-center anchored: glass expands strictly downward from the notch / menu bar.
+/// 3. Staggered transitions: shell expands first -> content fades in (`0.06s` delay);
+///    content fades out first -> shell retracts (`0.07s` delay).
+/// 4. Completely invisible at rest on physical notched displays (zero dots, waveforms, or timers).
 public struct PocketRootView: View {
     public let state: PocketShellState
     public let preferences: CorePreferences
@@ -48,72 +54,97 @@ public struct PocketRootView: View {
     public var body: some View {
         let reduceMotion = accessibility.reduceMotion || envReduceMotion
         let geo = state.geometry
-        let targetSize = state.isExpanded
-            ? geo.expandedPanelFrame(for: state.selectedTab).size
-            : geo.collapsedPanelFrame().size
+        let panelSize = geo.fixedPanelFrame().size
+        let triggerRect = geo.collapsedTriggerRectInPanel()
+        let cardSize = geo.expandedCardSize()
+        let cardTopOffset = geo.expandedCardTopOffset()
 
-        let nativeCornerRadius: CGFloat = state.isExpanded
-            ? DesignTokens.expandedOuterRadius
-            : DesignTokens.floatingPillCornerRadius
+        let collapsedGlassSize: CGSize = geo.isNotched
+            ? CGSize(width: geo.notchWidth, height: geo.effectiveMenuBarHeight)
+            : CGSize(width: min(120, cardSize.width), height: 18)
+
+        let activeGlassSize = state.isShellExpanded ? cardSize : collapsedGlassSize
 
         let silhouette = OverlaySilhouetteShape(
             isNotched: geo.isNotched,
-            isExpanded: state.isExpanded,
+            isExpanded: true,
             notchWidth: geo.notchWidth,
             notchHeight: geo.notchHeight,
-            shoulderRadius: geo.isNotched
-                ? (state.isExpanded ? DesignTokens.expandedNotchShoulderRadius : DesignTokens.collapsedNotchShoulderRadius)
-                : 0,
-            bottomCornerRadius: state.isExpanded
-                ? DesignTokens.expandedOuterRadius
-                : (geo.isNotched ? DesignTokens.collapsedNotchBottomRadius : DesignTokens.floatingPillCornerRadius)
+            shoulderRadius: geo.isNotched ? DesignTokens.expandedNotchShoulderRadius : 0,
+            bottomCornerRadius: DesignTokens.expandedOuterRadius
         )
 
         ZStack(alignment: .top) {
-            ZStack {
+            // Minimal hover/drag sensor strictly bounded to the physical notch or centered menu-bar trigger.
+            PocketCollapsedView(
+                geometry: geo,
+                nonNotchedStyle: preferences.nonNotchedCollapsedStyle
+            )
+            .frame(width: triggerRect.width, height: triggerRect.height)
+            .background(Color.black.opacity(0.002))
+            .opacity(state.isShellExpanded ? 0.0 : 1.0)
+            .animation(
+                state.isShellExpanded
+                    ? MotionTokens.contentFadeOut(reduceMotion: reduceMotion)
+                    : MotionTokens.contentFadeIn(reduceMotion: reduceMotion),
+                value: state.isShellExpanded
+            )
+            .onTapGesture {
+                if !state.isExpanded {
+                    actions.onToggleExpand()
+                }
+            }
+            .allowsHitTesting(!state.isExpanded)
+
+            // Permanently mounted single-instance Liquid Glass / NSVisualEffectView shell.
+            ZStack(alignment: .top) {
                 GlassSurfaceView(
                     silhouette: silhouette,
-                    nativeCornerRadius: nativeCornerRadius,
+                    nativeCornerRadius: DesignTokens.expandedOuterRadius,
                     smokeIntensity: preferences.glassSmokeIntensity,
                     preferClearGlassOnTahoe: preferences.preferClearGlassOnTahoe,
                     reduceTransparency: accessibility.reduceTransparency,
                     increaseContrast: accessibility.increaseContrast,
                     isDragTargeted: state.isDraggingOverPanel
                 )
+                .frame(width: activeGlassSize.width, height: activeGlassSize.height)
 
-                if state.isExpanded {
-                    PocketExpandedShellView(
-                        state: state,
-                        reduceTransparency: accessibility.reduceTransparency,
-                        increaseContrast: accessibility.increaseContrast,
-                        slots: slots,
-                        onSelectTab: { tab in actions.onSelectTab(tab) },
-                        onTogglePin: { actions.onTogglePin() },
-                        onOpenSettings: { actions.onOpenSettings() }
-                    )
-                    .transition(.opacity)
-                } else {
-                    PocketCollapsedView(
-                        geometry: geo,
-                        status: state.collapsedStatus,
-                        onTap: { actions.onToggleExpand() }
-                    )
-                    .transition(.opacity)
-                }
+                // Content keeps full expanded layout size (never squashed during retraction),
+                // masked smoothly by the animated glass silhouette.
+                PocketExpandedShellView(
+                    state: state,
+                    reduceTransparency: accessibility.reduceTransparency,
+                    increaseContrast: accessibility.increaseContrast,
+                    reduceMotion: reduceMotion,
+                    slots: slots,
+                    onSelectTab: { tab in actions.onSelectTab(tab) },
+                    onTogglePin: { actions.onTogglePin() },
+                    onOpenSettings: { actions.onOpenSettings() }
+                )
+                .frame(width: cardSize.width, height: cardSize.height, alignment: .top)
+                .opacity(state.isContentVisible ? 1.0 : 0.0)
+                .offset(y: (reduceMotion || state.isContentVisible) ? 0 : -4)
+                .animation(
+                    state.isContentVisible
+                        ? MotionTokens.contentFadeIn(reduceMotion: reduceMotion)
+                        : MotionTokens.contentFadeOut(reduceMotion: reduceMotion),
+                    value: state.isContentVisible
+                )
+                .allowsHitTesting(state.isContentVisible)
             }
-            .frame(width: targetSize.width, height: targetSize.height)
+            .frame(width: activeGlassSize.width, height: activeGlassSize.height, alignment: .top)
+            .clipShape(silhouette)
+            .opacity(state.isShellExpanded ? 1.0 : 0.0)
+            .allowsHitTesting(state.isExpanded)
+            .padding(.top, cardTopOffset)
             .animation(
-                state.isExpanded
-                    ? DesignTokens.openAnimation(reduceMotion: reduceMotion)
-                    : DesignTokens.closeAnimation(reduceMotion: reduceMotion),
-                value: state.isExpanded
-            )
-            .animation(
-                DesignTokens.tabAnimation(reduceMotion: reduceMotion),
-                value: state.selectedTab
+                state.isShellExpanded
+                    ? MotionTokens.expand(reduceMotion: reduceMotion)
+                    : MotionTokens.collapse(reduceMotion: reduceMotion),
+                value: state.isShellExpanded
             )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: panelSize.width, height: panelSize.height, alignment: .top)
         .preferredColorScheme(.dark)
     }
 }

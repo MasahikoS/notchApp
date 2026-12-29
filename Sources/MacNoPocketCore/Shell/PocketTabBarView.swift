@@ -1,84 +1,53 @@
 import SwiftUI
 
-/// Integrated Dynamic Island header strip.
-/// - Notched displays: sits flush inside the left and right wings beside the hardware camera notch
-///   (zero wasted vertical space below the notch).
-/// - Non-notched floating pill displays: renders as a single compact 32pt top strip.
+/// Integrated Dynamic Island tab header rendered strictly below the common Top Safe Inset.
+/// Uses a single `matchedGeometryEffect` indicator pill that slides smoothly across visible tabs.
 public struct PocketTabBarView: View {
+    public let visibleTabs: [PocketTab]
     public let selectedTab: PocketTab
     public let isPinned: Bool
-    public let isNotched: Bool
-    public let notchWidth: CGFloat
-    public let notchHeight: CGFloat
-    public let reduceTransparency: Bool
     public let increaseContrast: Bool
+    public let reduceMotion: Bool
     public let onSelectTab: (PocketTab) -> Void
     public let onTogglePin: () -> Void
     public let onOpenSettings: () -> Void
 
+    @Namespace private var tabIndicatorNamespace
+    @State private var hoveredTab: PocketTab?
+
     public init(
+        visibleTabs: [PocketTab],
         selectedTab: PocketTab,
         isPinned: Bool,
-        isNotched: Bool = false,
-        notchWidth: CGFloat = 0,
-        notchHeight: CGFloat = DesignTokens.floatingExpandedHeaderHeight,
-        reduceTransparency: Bool,
         increaseContrast: Bool,
+        reduceMotion: Bool,
         onSelectTab: @escaping (PocketTab) -> Void,
         onTogglePin: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
     ) {
+        self.visibleTabs = visibleTabs
         self.selectedTab = selectedTab
         self.isPinned = isPinned
-        self.isNotched = isNotched
-        self.notchWidth = notchWidth
-        self.notchHeight = notchHeight
-        self.reduceTransparency = reduceTransparency
         self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
         self.onSelectTab = onSelectTab
         self.onTogglePin = onTogglePin
         self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
-        let stripHeight = isNotched ? max(notchHeight, 30) : DesignTokens.floatingExpandedHeaderHeight
-
-        HStack(spacing: 0) {
-            // Left wing: 5 compact SF Symbol tab buttons
-            HStack(spacing: 2) {
-                ForEach(PocketTab.allCases) { tab in
-                    tabButton(for: tab)
+        HStack(spacing: DesignTokens.s8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DesignTokens.s4) {
+                    ForEach(Array(visibleTabs.enumerated()), id: \.element.id) { index, tab in
+                        tabButton(for: tab, shortcutIndex: index + 1)
+                    }
                 }
+                .padding(.vertical, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if isNotched {
-                // Physical hardware notch clearance
-                Color.clear
-                    .frame(width: notchWidth + 8)
-            } else {
-                Spacer(minLength: DesignTokens.s8)
-            }
-
-            // Right wing: active tab label + Pin + Settings
-            HStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(selectedTab.accentColor)
-                        .frame(width: 5, height: 5)
-                    Text(selectedTab.title)
-                        .font(DesignTokens.microFont)
-                        .foregroundStyle(DesignTokens.secondaryText)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule()
-                        .fill(Color.white.opacity(increaseContrast ? 0.12 : 0.06))
-                )
-                .accessibilityHidden(true)
-
+            HStack(spacing: DesignTokens.s4) {
                 iconActionButton(
                     systemImage: isPinned ? "pin.fill" : "pin",
                     tint: isPinned ? DesignTokens.focusAmber : DesignTokens.secondaryText,
@@ -95,53 +64,69 @@ public struct PocketTabBarView: View {
                     isActive: false,
                     helpText: "設定を開く（⌘,）",
                     accessibilityLabel: "設定",
-                    accessibilityHint: "独立した設定ウインドウを開きます",
+                    accessibilityHint: "表示タブや外観を変更する設定ウインドウを開きます",
                     action: onOpenSettings
                 )
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .fixedSize()
         }
-        .frame(height: stripHeight)
+        .frame(height: DesignTokens.tabBarHeight)
     }
 
-    private func tabButton(for tab: PocketTab) -> some View {
+    private func tabButton(for tab: PocketTab, shortcutIndex: Int) -> some View {
         let isSelected = tab == selectedTab
+        let isHovered = hoveredTab == tab
+
         return Button {
             onSelectTab(tab)
         } label: {
-            ZStack(alignment: .topTrailing) {
+            HStack(spacing: DesignTokens.s4) {
                 Image(systemName: tab.systemImage)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
-                    .frame(width: 26, height: 22)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? tab.accentColor : DesignTokens.secondaryText)
 
-                Circle()
-                    .fill(tab.accentColor)
-                    .frame(width: 4, height: 4)
-                    .offset(x: -3, y: 2)
-                    .opacity(isSelected ? 1.0 : 0.72)
+                Text(tab.shortTitle)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? DesignTokens.primaryText : DesignTokens.secondaryText)
+                    .lineLimit(1)
             }
-            .background(
-                Capsule()
-                    .fill(
-                        isSelected
-                            ? tab.accentColor.opacity(increaseContrast ? 0.34 : 0.24)
-                            : Color.clear
-                    )
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(
-                        isSelected ? tab.accentColor.opacity(0.45) : Color.clear,
-                        lineWidth: 0.6
-                    )
-            )
+            .padding(.horizontal, DesignTokens.s8)
+            .padding(.vertical, 5)
+            .background {
+                ZStack {
+                    if isSelected {
+                        Capsule()
+                            .fill(tab.accentColor.opacity(increaseContrast ? 0.30 : 0.22))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        tab.accentColor.opacity(increaseContrast ? 0.65 : 0.42),
+                                        lineWidth: 0.7
+                                    )
+                            )
+                            .matchedGeometryEffect(
+                                id: "activeTabIndicator",
+                                in: tabIndicatorNamespace,
+                                properties: .frame,
+                                isSource: true
+                            )
+                    } else if isHovered {
+                        Capsule()
+                            .fill(Color.white.opacity(increaseContrast ? 0.14 : 0.08))
+                    }
+                }
+            }
+            .animation(MotionTokens.tabSwitch(reduceMotion: reduceMotion), value: selectedTab)
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: isHovered)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("\(tab.title)（⌘\(tab.shortcutDigit)）— \(tab.subtitle)")
+        .onHover { hovering in
+            hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
+        }
+        .help(shortcutIndex <= 9 ? "\(tab.title)（⌘\(shortcutIndex)）— \(tab.subtitle)" : "\(tab.title) — \(tab.subtitle)")
         .accessibilityLabel(tab.title)
-        .accessibilityHint("\(tab.subtitle)。コマンド+\(tab.shortcutDigit)で切替")
+        .accessibilityHint(shortcutIndex <= 9 ? "\(tab.subtitle)。コマンド+\(shortcutIndex)で切替" : tab.subtitle)
         .accessibilityValue(isSelected ? "選択中" : "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -159,10 +144,10 @@ public struct PocketTabBarView: View {
             Image(systemName: systemImage)
                 .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
                 .foregroundStyle(tint)
-                .frame(width: 24, height: 22)
+                .frame(width: 24, height: 24)
                 .background(
                     Circle()
-                        .fill(isActive ? tint.opacity(0.22) : Color.white.opacity(0.05))
+                        .fill(isActive ? tint.opacity(0.22) : Color.white.opacity(0.06))
                 )
                 .contentShape(Circle())
         }

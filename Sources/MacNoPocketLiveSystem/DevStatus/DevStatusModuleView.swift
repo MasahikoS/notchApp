@@ -84,8 +84,9 @@ public struct DevStatusModuleView: View {
                 )
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onAppear {
             store.reloadJSONFileIfPresent()
         }

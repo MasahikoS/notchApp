@@ -132,63 +132,135 @@ public struct NotchDisplayGeometry: Equatable, Sendable {
         }
     }
 
-    /// Global AppKit frame for the resting (collapsed) overlay panel.
-    /// Strictly stays within the OS menu bar height on both notched and non-notched displays
-    /// so it never protrudes downward over app windows while collapsed.
+    /// Effective OS menu bar height used as a hard ceiling for collapsed triggers.
+    public var effectiveMenuBarHeight: CGFloat {
+        switch presentationMode {
+        case .notched(let rect):
+            let cap = menuBarHeight > 0 ? menuBarHeight : rect.height
+            return max(20, min(rect.height, cap))
+        case .floatingPill:
+            return menuBarHeight > 0 ? menuBarHeight : DesignTokens.collapsedNotchMinHeight
+        }
+    }
+
+    /// Top Safe Inset shared by ALL tabs so content can never intrude into the physical hardware notch.
+    public func topSafeInset() -> CGFloat {
+        switch presentationMode {
+        case .notched(let notchRect):
+            return notchRect.height + DesignTokens.expandedTopNotchExtraClearance
+        case .floatingPill:
+            return DesignTokens.s8
+        }
+    }
+
+    /// Global AppKit frame for the resting (collapsed) hit/trigger region.
+    /// - Notched displays: strictly equals the physical notch rectangle (zero visible UI, zero protruding wings).
+    /// - Non-notched displays: centered minimal trigger inside the OS menu bar height (zero downward protrusion).
     public func collapsedPanelFrame(
         wingWidth: CGFloat = DesignTokens.collapsedNotchWingWidth
     ) -> CGRect {
         switch presentationMode {
         case .notched(let notchRect):
-            let shoulder = DesignTokens.collapsedNotchShoulderRadius
-            let desiredWidth = notchRect.width + 2 * wingWidth + 2 * shoulder
-            let clampedWidth = min(desiredWidth, max(notchRect.width + 64, screenFrame.width - DesignTokens.s48))
-            let barCap = menuBarHeight > 0 ? menuBarHeight : notchRect.height
-            let height = max(20, min(notchRect.height, barCap))
+            let width = max(48, notchRect.width + max(0, wingWidth) * 2)
+            let clampedWidth = min(width, max(notchRect.width, screenFrame.width - DesignTokens.s48))
+            let height = effectiveMenuBarHeight
             let x = clampX(centerX: notchRect.midX, width: clampedWidth, margin: DesignTokens.s8)
             let y = screenFrame.maxY - height
             return CGRect(x: round(x), y: round(y), width: round(clampedWidth), height: round(height))
 
         case .floatingPill:
-            let effectiveBarHeight = menuBarHeight > 0 ? menuBarHeight : DesignTokens.collapsedNotchMinHeight
-            let verticalInset: CGFloat = effectiveBarHeight >= 24 ? 2 : 1
-            let height = min(DesignTokens.floatingPillHeight, max(18, effectiveBarHeight - verticalInset * 2))
-            let width = min(DesignTokens.floatingPillWidth, max(140, screenFrame.width - DesignTokens.s48))
+            let height = effectiveMenuBarHeight
+            let width = min(DesignTokens.nonNotchedTriggerWidth, max(88, screenFrame.width - DesignTokens.s48))
             let x = clampX(centerX: screenFrame.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - effectiveBarHeight + floor((effectiveBarHeight - height) / 2)
+            let y = screenFrame.maxY - height
             return CGRect(x: round(x), y: round(y), width: round(width), height: round(height))
         }
     }
 
-    /// Global AppKit frame for the expanded overlay panel sized dynamically for the active tab.
+    /// Single unified fixed AppKit frame for the permanently mounted NSPanel.
+    /// Anchored flush to the top-center of the screen so inner SwiftUI glass expands strictly downward.
+    public func fixedPanelFrame() -> CGRect {
+        expandedPanelFrame(contentSize: DesignTokens.unifiedExpandedBodySize)
+    }
+
+    /// Global AppKit frame for the expanded overlay panel (unified fixed size across ALL tabs).
     public func expandedPanelFrame(for tab: PocketTab) -> CGRect {
         expandedPanelFrame(contentSize: DesignTokens.expandedBodySize(for: tab))
     }
 
-    /// Global AppKit frame for the expanded overlay panel.
+    /// Global AppKit frame for the expanded overlay panel anchored at the screen top-center.
     public func expandedPanelFrame(
         contentSize: CGSize = DesignTokens.expandedPanelSize
     ) -> CGRect {
         let maxBodyHeight = max(140, visibleFrame.height - DesignTokens.s48)
+        let headerOverhead = topSafeInset() + DesignTokens.tabBarHeight + DesignTokens.s8 + DesignTokens.expandedBottomPadding
 
         switch presentationMode {
         case .notched(let notchRect):
             let ear = DesignTokens.expandedNotchShoulderRadius
             let desiredWidth = contentSize.width + 2 * ear
             let width = min(desiredWidth, max(320, screenFrame.width - DesignTokens.s48))
-            let bodyHeight = min(contentSize.height, maxBodyHeight)
-            let totalHeight = notchRect.height + bodyHeight
+            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead))
+            let totalHeight = headerOverhead + bodyHeight
             let x = clampX(centerX: notchRect.midX, width: width, margin: DesignTokens.s12)
             let y = screenFrame.maxY - totalHeight
             return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
 
         case .floatingPill:
+            let barHeight = effectiveMenuBarHeight
             let width = min(contentSize.width, max(320, screenFrame.width - DesignTokens.s48))
-            let totalHeight = min(contentSize.height + DesignTokens.floatingExpandedHeaderHeight, maxBodyHeight)
+            let bodyHeight = min(contentSize.height, max(120, maxBodyHeight - headerOverhead - DesignTokens.nonNotchedFloatingGap))
+            let cardHeight = headerOverhead + bodyHeight
+            let totalHeight = barHeight + DesignTokens.nonNotchedFloatingGap + cardHeight
             let x = clampX(centerX: screenFrame.midX, width: width, margin: DesignTokens.s12)
-            let y = screenFrame.maxY - menuBarHeight - DesignTokens.floatingPillTopOffset - totalHeight
+            let y = screenFrame.maxY - totalHeight
             return CGRect(x: round(x), y: round(y), width: round(width), height: round(totalHeight))
         }
+    }
+
+    /// Vertical top offset of the expanded glass card inside `fixedPanelFrame()` (top-left SwiftUI coords).
+    public func expandedCardTopOffset() -> CGFloat {
+        switch presentationMode {
+        case .notched:
+            return 0
+        case .floatingPill:
+            return effectiveMenuBarHeight + DesignTokens.nonNotchedFloatingGap
+        }
+    }
+
+    /// Size of the expanded glass card inside `fixedPanelFrame()`.
+    public func expandedCardSize() -> CGSize {
+        let panelSize = fixedPanelFrame().size
+        switch presentationMode {
+        case .notched:
+            return panelSize
+        case .floatingPill:
+            return CGSize(
+                width: panelSize.width,
+                height: max(120, panelSize.height - effectiveMenuBarHeight - DesignTokens.nonNotchedFloatingGap)
+            )
+        }
+    }
+
+    /// Inner body content height guaranteed below `topSafeInset() + tabBarHeight + s8` and above `expandedBottomPadding`.
+    public func expandedBodyContentHeight() -> CGFloat {
+        let cardHeight = expandedCardSize().height
+        return max(
+            100,
+            cardHeight - topSafeInset() - DesignTokens.tabBarHeight - DesignTokens.s8 - DesignTokens.expandedBottomPadding
+        )
+    }
+
+    /// Collapsed hover/drag trigger rect in SwiftUI top-left coordinates inside `fixedPanelFrame()`.
+    public func collapsedTriggerRectInPanel() -> CGRect {
+        let panelFrame = fixedPanelFrame()
+        let collapsed = collapsedPanelFrame(wingWidth: 0)
+        return CGRect(
+            x: round(collapsed.minX - panelFrame.minX),
+            y: round(panelFrame.maxY - collapsed.maxY),
+            width: collapsed.width,
+            height: collapsed.height
+        )
     }
 
     private func clampX(centerX: CGFloat, width: CGFloat, margin: CGFloat) -> CGFloat {

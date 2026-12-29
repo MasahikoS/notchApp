@@ -50,6 +50,8 @@ public struct ClipboardModuleView: View {
                 activeContent
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onChange(of: isSearchFocused) { _, focused in
             shellState.isTextInputActive = focused
         }
@@ -157,10 +159,11 @@ public struct ClipboardModuleView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func kindFilterPill(title: String, kind: ClipboardItemKind?) -> some View {

@@ -14,6 +14,8 @@ public final class MediaStore {
     public var hasUserRequestedConnection: Bool = false
     public var outputDevices: [AudioOutputDeviceInfo] = []
     public var preferredSource: MediaSourceApp?
+    /// True while the user is actively dragging the scrubber so background polls never jump the thumb.
+    @ObservationIgnored public var isScrubbing: Bool = false
 
     @ObservationIgnored public var onStatusChanged: ((Bool, String?) -> Void)?
 
@@ -61,13 +63,16 @@ public final class MediaStore {
         onStatusChanged?(track.isPlaying, track.title)
     }
 
-    public func setPanelVisible(_ visible: Bool, selectedTab: PocketTab = .pocket) {
+    public func setPanelVisible(_ visible: Bool, selectedTab: PocketTab = .media) {
         let wasRelevant = isPanelActive && isMediaTabRelevant
         isPanelActive = visible
-        isMediaTabRelevant = (selectedTab == .pocket || selectedTab == .media)
+        isMediaTabRelevant = (selectedTab == .media)
         let nowRelevant = isPanelActive && isMediaTabRelevant
         if nowRelevant && !wasRelevant {
             refreshOutputDevices()
+            if !isPreviewMode && hasUserRequestedConnection {
+                Task { await refreshNow() }
+            }
         }
         updatePollingTask()
     }
@@ -174,7 +179,9 @@ public final class MediaStore {
                 artworkPNGData: artData,
                 sampledAt: active.sampledAt
             )
-            track = enriched
+            if !isScrubbing {
+                track = enriched
+            }
             preferredSource = enriched.source
             connectionState = .connected
             onStatusChanged?(enriched.isPlaying, enriched.title)

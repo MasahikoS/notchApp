@@ -9,6 +9,7 @@ public struct PDFMergerModuleView: View {
     public let onFeedback: () -> Void
 
     @State private var draggedItemID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         store: PDFMergerStore,
@@ -89,12 +90,14 @@ public struct PDFMergerModuleView: View {
                                 .onDrop(of: [.plainText], delegate: PDFReorderDropDelegate(
                                     targetID: item.id,
                                     draggedItemID: $draggedItemID,
-                                    store: store
+                                    store: store,
+                                    reduceMotion: reduceMotion
                                 ))
                         }
                     }
                 }
                 .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 HStack(spacing: DesignTokens.s8) {
                     if let result = store.lastResult {
@@ -129,8 +132,9 @@ public struct PDFMergerModuleView: View {
                 }
             }
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleFileDrop(providers)
         }
@@ -223,10 +227,11 @@ private struct PDFReorderDropDelegate: DropDelegate {
     let targetID: UUID
     @Binding var draggedItemID: UUID?
     let store: PDFMergerStore
+    let reduceMotion: Bool
 
     func dropEntered(info: DropInfo) {
         guard let draggedID = draggedItemID, draggedID != targetID else { return }
-        withAnimation(.easeOut(duration: 0.14)) {
+        withAnimation(MotionTokens.micro(reduceMotion: reduceMotion)) {
             store.move(fromID: draggedID, toID: targetID)
         }
     }

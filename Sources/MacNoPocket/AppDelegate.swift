@@ -4,8 +4,10 @@ import MacNoPocketLiveSystem
 import MacNoPocketProductivity
 import SwiftUI
 
-/// Bootstraps Core, Productivity, and Live & System services without requesting permissions,
-/// polling the clipboard/media, or making any network calls on launch.
+/// Bootstraps Core, Productivity, and Live & System services with:
+/// - Zero permission prompts, polling, or network calls on launch.
+/// - Single permanently mounted fixed-frame NSPanel.
+/// - Customizable tab visibility/order (defaults strictly to 5 core tabs).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferences: CorePreferences!
@@ -26,106 +28,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let power = PowerEfficiencyMonitor()
         let geoProvider = NotchGeometryProvider(selectionMode: prefs.displaySelectionMode)
         let hapticService = HapticsService(isEnabled: prefs.isHapticsEnabled)
-        let state = PocketShellState(geometry: geoProvider.currentGeometry)
+        let state = PocketShellState(
+            geometry: geoProvider.currentGeometry,
+            visibleTabs: prefs.visibleTabs
+        )
         let prodCoordinator = ProductivityCoordinator(shellState: state, haptics: hapticService)
         let liveCoordinator = LiveSystemCoordinator(shellState: state, haptics: hapticService)
 
         let slots = PocketModuleSlots(
-            pocketShelfCard: { [weak prodCoordinator, weak state, weak access] in
-                guard let prodCoordinator, let state, let access else {
+            contentForTab: { [weak prodCoordinator, weak liveCoordinator, weak state, weak access] tab in
+                guard let prodCoordinator, let liveCoordinator, let state, let access else {
                     return AnyView(EmptyView())
                 }
-                return AnyView(
-                    ShelfCardView(
-                        store: prodCoordinator.shelf,
-                        shellState: state,
-                        increaseContrast: access.increaseContrast,
-                        onSendToOCR: { prodCoordinator.sendToOCR(url: $0) },
-                        onSendToImageConverter: { prodCoordinator.sendToImageConverter(url: $0) },
-                        onSendToPDFMerger: { prodCoordinator.sendToPDFMerger(url: $0) },
-                        onDropFeedback: { prodCoordinator.triggerDropFeedback() }
-                    )
-                )
-            },
-            pocketMediaCard: { [weak liveCoordinator, weak access] in
-                guard let liveCoordinator, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    PocketMediaCardView(
-                        store: liveCoordinator.media,
-                        increaseContrast: access.increaseContrast,
-                        reduceMotion: access.reduceMotion,
-                        onOpenMediaTab: { liveCoordinator.openTab(.media) },
-                        onFeedback: { liveCoordinator.triggerFeedback() }
-                    )
-                )
-            },
-            pocketFocusDevCard: { [weak liveCoordinator, weak access] in
-                guard let liveCoordinator, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    PocketFocusDevCardView(
-                        focusStore: liveCoordinator.focus,
-                        devStore: liveCoordinator.devStatus,
-                        increaseContrast: access.increaseContrast,
-                        onOpenFocusTab: { liveCoordinator.openTab(.focus) },
-                        onOpenDevTab: { liveCoordinator.openTab(.dev) },
-                        onFeedback: { liveCoordinator.triggerFeedback() }
-                    )
-                )
-            },
-            toolsTab: { [weak prodCoordinator, weak state, weak access] in
-                guard let prodCoordinator, let state, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    ToolsTabView(
-                        coordinator: prodCoordinator,
-                        shellState: state,
-                        increaseContrast: access.increaseContrast
-                    )
-                )
-            },
-            mediaTab: { [weak liveCoordinator, weak state, weak access] in
-                guard let liveCoordinator, let state, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    MediaModuleView(
-                        store: liveCoordinator.media,
-                        shellState: state,
-                        increaseContrast: access.increaseContrast,
-                        reduceMotion: access.reduceMotion,
-                        onFeedback: { liveCoordinator.triggerFeedback() }
-                    )
-                )
-            },
-            focusTab: { [weak liveCoordinator, weak access] in
-                guard let liveCoordinator, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    FocusTabView(
-                        focusStore: liveCoordinator.focus,
-                        calendarStore: liveCoordinator.calendar,
-                        weatherStore: liveCoordinator.weather,
-                        increaseContrast: access.increaseContrast,
-                        onFeedback: { liveCoordinator.triggerFeedback() }
-                    )
-                )
-            },
-            devTab: { [weak liveCoordinator, weak state, weak access] in
-                guard let liveCoordinator, let state, let access else {
-                    return AnyView(EmptyView())
-                }
-                return AnyView(
-                    DevSystemTabView(
-                        coordinator: liveCoordinator,
-                        shellState: state,
-                        increaseContrast: access.increaseContrast
-                    )
+                return Self.view(
+                    for: tab,
+                    productivity: prodCoordinator,
+                    liveSystem: liveCoordinator,
+                    shellState: state,
+                    increaseContrast: access.increaseContrast,
+                    reduceMotion: access.reduceMotion
                 )
             }
         )
@@ -155,6 +76,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings?.showWindow()
             }
         )
+
+        prefs.onVisibleTabsChanged = { [weak state, weak access] updatedTabs in
+            guard let state else { return }
+            let rm = access?.reduceMotion ?? false
+            withAnimation(MotionTokens.tabSwitch(reduceMotion: rm)) {
+                state.visibleTabs = updatedTabs
+            }
+        }
+
+        prodCoordinator.onRequestOpenTab = { [weak prefs, weak overlay] targetTab in
+            prefs?.ensureTabEnabled(targetTab)
+            overlay?.setSelectedTab(targetTab)
+        }
+
         overlay.onFilesDropped = { [weak prodCoordinator] urls in
             prodCoordinator?.handleDroppedFiles(urls)
         }
@@ -202,5 +137,135 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    private static func view(
+        for tab: PocketTab,
+        productivity: ProductivityCoordinator,
+        liveSystem: LiveSystemCoordinator,
+        shellState: PocketShellState,
+        increaseContrast: Bool,
+        reduceMotion: Bool
+    ) -> AnyView {
+        switch tab {
+        case .shelf:
+            return AnyView(
+                ShelfCardView(
+                    store: productivity.shelf,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onSendToOCR: { productivity.sendToOCR(url: $0) },
+                    onSendToImageConverter: { productivity.sendToImageConverter(url: $0) },
+                    onSendToPDFMerger: { productivity.sendToPDFMerger(url: $0) },
+                    onDropFeedback: { productivity.triggerDropFeedback() }
+                )
+            )
+        case .media:
+            return AnyView(
+                MediaModuleView(
+                    store: liveSystem.media,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    reduceMotion: reduceMotion,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .pdfMerger:
+            return AnyView(
+                PDFMergerModuleView(
+                    store: productivity.pdfMerger,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { productivity.triggerFeedback() }
+                )
+            )
+        case .imageConverter:
+            return AnyView(
+                ImageConverterModuleView(
+                    store: productivity.imageConverter,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { productivity.triggerFeedback() }
+                )
+            )
+        case .clipboard:
+            return AnyView(
+                ClipboardModuleView(
+                    store: productivity.clipboard,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { productivity.triggerFeedback() }
+                )
+            )
+        case .snippets:
+            return AnyView(
+                SnippetModuleView(
+                    store: productivity.snippets,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { productivity.triggerFeedback() }
+                )
+            )
+        case .ocr:
+            return AnyView(
+                OCRModuleView(
+                    store: productivity.ocr,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onSaveAsSnippet: { productivity.saveOCRResultAsSnippet(text: $0) },
+                    onFeedback: { productivity.triggerFeedback() }
+                )
+            )
+        case .focus:
+            return AnyView(
+                FocusModuleView(
+                    store: liveSystem.focus,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .calendar:
+            return AnyView(
+                CalendarModuleView(
+                    store: liveSystem.calendar,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .devStatus:
+            return AnyView(
+                DevStatusModuleView(
+                    store: liveSystem.devStatus,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .system:
+            return AnyView(
+                SystemStatusModuleView(
+                    store: liveSystem.systemStatus,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .voice:
+            return AnyView(
+                VoiceModuleView(
+                    store: liveSystem.voice,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .weather:
+            return AnyView(
+                WeatherModuleView(
+                    store: liveSystem.weather,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        }
     }
 }

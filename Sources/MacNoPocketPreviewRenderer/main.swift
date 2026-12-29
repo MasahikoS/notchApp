@@ -7,12 +7,12 @@ import MacNoPocketLiveSystem
 import MacNoPocketProductivity
 import SwiftUI
 
-/// Headless offscreen renderer for Stage 1, Stage 2 & Stage 3 UI layout review on macOS CI runners.
+/// Headless offscreen renderer for Stage 5 real-device UX overhaul preview verification on macOS CI runners.
 ///
 /// Renders the real `MacNoPocketCore`, `MacNoPocketProductivity`, and `MacNoPocketLiveSystem` SwiftUI views.
 /// Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
 /// so translucent scenes pre-blur the desktop backdrop bitmap with CoreImage
-/// `CIGaussianBlur` and mask it to the exact silhouette, while scene 4 renders the
+/// `CIGaussianBlur` and mask it to the exact silhouette, while scene 04 renders the
 /// real Reduce Transparency opaque charcoal path.
 @MainActor
 private enum PreviewRenderer {
@@ -48,7 +48,6 @@ private enum PreviewRenderer {
         print("=== MacNoPocketPreviewRenderer ===")
         print("Output directory: \(outputDir.path), smokeIntensity: \(smokeIntensity)")
 
-        // Pre-render backdrops (sharp + CoreImage Gaussian-blurred) so cacheDisplay captures true frost.
         let expandedCanvasSize = CGSize(width: 900, height: 470)
         let notchedBackdropPair = try renderBackdropPair(
             SimulatedDesktopBackdrop(
@@ -98,69 +97,11 @@ private enum PreviewRenderer {
             blurRadius: 14.0
         )
 
-        // Scene 1: Expanded notched panel (.pocket 3-column overview)
-        try renderPNG(
-            ExpandedNotchedPreview(
-                canvasSize: expandedCanvasSize,
-                sharpBackdrop: notchedBackdropPair.sharp,
-                blurredBackdrop: notchedBackdropPair.blurred,
-                smokeIntensity: smokeIntensity,
-                selectedTab: .pocket,
-                isPinned: false,
-                reduceTransparency: false,
-                increaseContrast: false
-            ),
-            size: expandedCanvasSize,
-            to: outputDir.appendingPathComponent("01_expanded_notched_pocket.png")
-        )
+        // Non-square 320x200 album artwork with crisp border and corner labels to prove zero cropping.
+        let wideAlbumArtPNG = try createNonSquareTestAlbumArtPNG()
+        let notchedGeo = makeNotchedGeometry(canvasSize: expandedCanvasSize)
 
-        // Scene 2: Resting states comparison (notched bar vs non-notched floating pill)
-        let comparisonSize = CGSize(width: 1240, height: 380)
-        try renderPNG(
-            RestingComparisonPreview(
-                screenSize: restingScreenSize,
-                notchedBackdrop: restingNotchedBackdropPair,
-                floatingBackdrop: restingFloatingBackdropPair,
-                smokeIntensity: smokeIntensity
-            ),
-            size: comparisonSize,
-            to: outputDir.appendingPathComponent("02_resting_comparison.png")
-        )
-
-        // Scene 3: Expanded floating pill (non-notched display, 8pt below menu bar, .tools empty state, pinned)
-        try renderPNG(
-            ExpandedFloatingPillPreview(
-                canvasSize: expandedCanvasSize,
-                sharpBackdrop: floatingBackdropPair.sharp,
-                blurredBackdrop: floatingBackdropPair.blurred,
-                smokeIntensity: smokeIntensity,
-                selectedTab: .tools,
-                isPinned: true
-            ),
-            size: expandedCanvasSize,
-            to: outputDir.appendingPathComponent("03_expanded_floating_pill_tools.png")
-        )
-
-        // Scene 4: Real GlassSurfaceView Reduce Transparency + Increase Contrast opaque fallback
-        try renderPNG(
-            ExpandedNotchedPreview(
-                canvasSize: expandedCanvasSize,
-                sharpBackdrop: notchedBackdropPair.sharp,
-                blurredBackdrop: notchedBackdropPair.blurred,
-                smokeIntensity: smokeIntensity,
-                selectedTab: .pocket,
-                isPinned: false,
-                reduceTransparency: true,
-                increaseContrast: true
-            ),
-            size: expandedCanvasSize,
-            to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
-        )
-
-        // Synthetic neon-dusk album cover PNG so MediaArtworkView + MediaPalette render true extracted album glow
-        let sampleAlbumArtPNG = try createSampleAlbumArtPNG()
-
-        // Scene 0: Real 14-inch MacBook Pro full-screen scale (1512x982 pt) showing true footprint with all 3 live Pocket cards
+        // 00: Full 14-inch MacBook Pro screen scale (1512x982 pt, default 5 tabs, .shelf)
         let fullMacBookSize = CGSize(width: 1512, height: 982)
         let fullMacBookBackdrop = try renderBackdropPair(
             SimulatedDesktopBackdrop(
@@ -175,276 +116,353 @@ private enum PreviewRenderer {
             scale: 1.0
         )
         let fullMacBookGeo = makeNotchedGeometry(canvasSize: fullMacBookSize)
-        let fullState = PocketShellState(geometry: fullMacBookGeo)
-        fullState.isExpanded = true
-        fullState.selectedTab = .pocket
-        let fullStorage = LocalStorageManager(
-            baseDirectory: fixturesRoot.appendingPathComponent("storage-full", isDirectory: true)
-        )
-        let fullProdCoordinator = makeSampleCoordinator(
-            shellState: fullState,
-            storage: fullStorage,
-            proposalPDF: proposalPDF,
-            screenshotPNG: screenshotPNG,
-            memoTXT: memoTXT,
-            mockupPNG: mockupPNG
-        )
-        let fullLiveCoordinator = makeSampleLiveCoordinator(
-            shellState: fullState,
-            albumArtPNG: sampleAlbumArtPNG
-        )
-        let fullSlots = makeFullSlots(
-            productivity: fullProdCoordinator,
-            liveSystem: fullLiveCoordinator,
-            shellState: fullState,
-            increaseContrast: false
-        )
-        try renderPNG(
-            ExpandedNotchedPreview(
-                canvasSize: fullMacBookSize,
-                sharpBackdrop: fullMacBookBackdrop.sharp,
-                blurredBackdrop: fullMacBookBackdrop.blurred,
-                smokeIntensity: smokeIntensity,
-                selectedTab: .pocket,
-                isPinned: false,
-                reduceTransparency: false,
-                increaseContrast: false,
-                slots: fullSlots,
-                customBadgeText: "14インチ MacBook Pro 実画面比率（1512×982 pt）上のコンパクト展開（一時置き場 + ミニ音楽 + 集中/AI 稼働中）"
-            ),
-            size: fullMacBookSize,
+        try renderTabScene(
+            filename: "00_macbook_full_screen_scale.png",
+            geometry: fullMacBookGeo,
+            canvasSize: fullMacBookSize,
+            sharpBackdrop: fullMacBookBackdrop.sharp,
+            blurredBackdrop: fullMacBookBackdrop.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .shelf,
+            isPinned: false,
+            reduceTransparency: false,
+            increaseContrast: false,
             scale: 1.0,
-            to: outputDir.appendingPathComponent("00_macbook_full_screen_scale.png")
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-00",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "14インチ MacBook Pro 実画面比率（1512×982 pt）・初期 5 タブ / 統一固定サイズ（本体 560×204 pt）",
+            snippetCount: 4
         )
 
-        // Stage 2 Productivity scenes (05–10) using real SwiftUI module views with ephemeral local storage
-        let notchedGeo = makeNotchedGeometry(canvasSize: expandedCanvasSize)
-        let stage2Scenes: [(filename: String, tab: PocketTab, tool: ProductivityToolTab, badge: String)] = [
-            (
-                "05_stage2_pocket_shelf.png",
-                .pocket,
-                .clipboard,
-                "コンパクト版: ポケット（本体 536×162 pt・ノッチ左右ウィング統合・一時置き場 3 件）"
-            ),
-            (
-                "06_stage2_tools_clipboard.png",
-                .tools,
-                .clipboard,
-                "コンパクト版: ツール → 履歴（動的リサイズ 548×218 pt・検索＆フィルタ）"
-            ),
-            (
-                "07_stage2_tools_snippets.png",
-                .tools,
-                .snippets,
-                "コンパクト版: ツール → 定型文（動的リサイズ 548×218 pt・短縮キーワード＆展開）"
-            ),
-            (
-                "08_stage2_tools_ocr.png",
-                .tools,
-                .ocr,
-                "コンパクト版: ツール → OCR（動的リサイズ 548×218 pt・シアン強調ボタン）"
-            ),
-            (
-                "09_stage2_tools_image_converter.png",
-                .tools,
-                .imageConverter,
-                "コンパクト版: ツール → 画像形式変換（ガラス調 1600 px 入力欄・シアン強調ボタン）"
-            ),
-            (
-                "10_stage2_tools_pdf_merger.png",
-                .tools,
-                .pdfMerger,
-                "コンパクト版: ツール → PDF 結合（3 ファイル・合計 4 ページ・シアン強調ボタン）"
-            )
-        ]
-
-        for (idx, scene) in stage2Scenes.enumerated() {
-            let sceneState = PocketShellState(geometry: notchedGeo)
-            sceneState.isExpanded = true
-            sceneState.selectedTab = scene.tab
-            sceneState.isPinned = false
-
-            let sceneStorage = LocalStorageManager(
-                baseDirectory: fixturesRoot.appendingPathComponent("storage-\(idx)", isDirectory: true)
-            )
-            let coordinator = makeSampleCoordinator(
-                shellState: sceneState,
-                storage: sceneStorage,
-                proposalPDF: proposalPDF,
-                screenshotPNG: screenshotPNG,
-                memoTXT: memoTXT,
-                mockupPNG: mockupPNG
-            )
-            coordinator.activeToolTab = scene.tool
-
-            let slots = makeStage2Slots(
-                coordinator: coordinator,
-                shellState: sceneState,
-                increaseContrast: false
-            )
-
-            try renderPNG(
-                ExpandedNotchedPreview(
-                    canvasSize: expandedCanvasSize,
-                    sharpBackdrop: notchedBackdropPair.sharp,
-                    blurredBackdrop: notchedBackdropPair.blurred,
-                    smokeIntensity: smokeIntensity,
-                    selectedTab: scene.tab,
-                    isPinned: false,
-                    reduceTransparency: false,
-                    increaseContrast: false,
-                    slots: slots,
-                    customBadgeText: scene.badge
-                ),
-                size: expandedCanvasSize,
-                to: outputDir.appendingPathComponent(scene.filename)
-            )
-        }
-
-        // Stage 3 Live & System scenes (11–16): Live Pocket, Crafted Media Player, Focus+Calendar, DevStatus, System, Voice
-        let stage3Scenes: [(filename: String, tab: PocketTab, devSubTab: DevSystemSubTab, badge: String)] = [
-            (
-                "11_stage3_pocket_live.png",
-                .pocket,
-                .devStatus,
-                "Stage 3: ポケット全3スロット稼働（一時置き場 + アルバム色グロー付きミニ音楽 + 集中 24:15 / AI 稼働）"
-            ),
-            (
-                "12_stage3_media_player.png",
-                .media,
-                .devStatus,
-                "Stage 3: 音楽タブ（アルバム色アンビエントグロー + レコード盤演出 + ライブEQ + 発光スクラバー + 出力切替）"
-            ),
-            (
-                "13_stage3_focus_calendar.png",
-                .focus,
-                .devStatus,
-                "Stage 3: 集中タブ（スリープ耐性ポモドーロリング 24:15 + EventKit 次の予定＆参加ボタン）"
-            ),
-            (
-                "14_stage3_dev_status.png",
-                .dev,
-                .devStatus,
-                "Stage 3: 開発 → AI / IDE（ローカル Unix Socket 受信表示・架空トークン/コスト捏造なし）"
-            ),
-            (
-                "15_stage3_system_audio.png",
-                .dev,
-                .system,
-                "Stage 3: 開発 → システム（IOKit バッテリー 84% + CoreAudio 出力切替 + HDMI 音量固定ガード + BT 制約明記）"
-            ),
-            (
-                "16_stage3_voice_translate.png",
-                .dev,
-                .voice,
-                "Stage 3: 開発 → 音声・翻訳（端末内完結 SFSpeechRecognizer + ローカル日英翻訳）"
-            )
-        ]
-
-        for (idx, scene) in stage3Scenes.enumerated() {
-            let sceneState = PocketShellState(geometry: notchedGeo)
-            sceneState.isExpanded = true
-            sceneState.selectedTab = scene.tab
-            sceneState.isPinned = false
-
-            let sceneStorage = LocalStorageManager(
-                baseDirectory: fixturesRoot.appendingPathComponent("storage-s3-\(idx)", isDirectory: true)
-            )
-            let prodCoordinator = makeSampleCoordinator(
-                shellState: sceneState,
-                storage: sceneStorage,
-                proposalPDF: proposalPDF,
-                screenshotPNG: screenshotPNG,
-                memoTXT: memoTXT,
-                mockupPNG: mockupPNG
-            )
-            let liveCoordinator = makeSampleLiveCoordinator(
-                shellState: sceneState,
-                albumArtPNG: sampleAlbumArtPNG
-            )
-            liveCoordinator.activeDevSubTab = scene.devSubTab
-
-            let slots = makeFullSlots(
-                productivity: prodCoordinator,
-                liveSystem: liveCoordinator,
-                shellState: sceneState,
-                increaseContrast: false
-            )
-
-            try renderPNG(
-                ExpandedNotchedPreview(
-                    canvasSize: expandedCanvasSize,
-                    sharpBackdrop: notchedBackdropPair.sharp,
-                    blurredBackdrop: notchedBackdropPair.blurred,
-                    smokeIntensity: smokeIntensity,
-                    selectedTab: scene.tab,
-                    isPinned: false,
-                    reduceTransparency: false,
-                    increaseContrast: false,
-                    slots: slots,
-                    customBadgeText: scene.badge
-                ),
-                size: expandedCanvasSize,
-                to: outputDir.appendingPathComponent(scene.filename)
-            )
-        }
-
-        // Stage 4 optional Weather preview (when explicitly enabled in Settings; default remains OFF)
-        let weatherSceneState = PocketShellState(geometry: notchedGeo)
-        weatherSceneState.isExpanded = true
-        weatherSceneState.selectedTab = .focus
-        let weatherStorage = LocalStorageManager(
-            baseDirectory: fixturesRoot.appendingPathComponent("storage-s4-weather", isDirectory: true)
+        // 01: Expanded Shelf (default 5 tabs)
+        try renderTabScene(
+            filename: "01_expanded_shelf_default5.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            sharpBackdrop: notchedBackdropPair.sharp,
+            blurredBackdrop: notchedBackdropPair.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .shelf,
+            isPinned: false,
+            reduceTransparency: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-01",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "01 一時置き場（初期 5 タブ構成・単一固定フレーム・ノッチ下に Top Safe Inset 36pt 確保）",
+            snippetCount: 4
         )
-        let weatherProd = makeSampleCoordinator(
-            shellState: weatherSceneState,
-            storage: weatherStorage,
+
+        // 02: Resting states comparison (notched = completely invisible; non-notched = subtle 56x4pt handle)
+        let comparisonSize = CGSize(width: 1240, height: 380)
+        try renderPNG(
+            RestingComparisonPreview(
+                screenSize: restingScreenSize,
+                notchedBackdrop: restingNotchedBackdropPair,
+                floatingBackdrop: restingFloatingBackdropPair
+            ),
+            size: comparisonSize,
+            to: outputDir.appendingPathComponent("02_resting_comparison.png")
+        )
+
+        // 03: Expanded floating pill (non-notched display, default 5 tabs, pinned)
+        let floatingGeo = makeFloatingGeometry(canvasSize: expandedCanvasSize, menuBarHeight: 24)
+        let floatingState = PocketShellState(geometry: floatingGeo, visibleTabs: PocketTab.defaultVisibleTabs)
+        floatingState.selectedTab = .shelf
+        floatingState.isPinned = true
+        floatingState.setExpandedImmediatelyForPreview(true)
+        let floatingStorage = LocalStorageManager(
+            baseDirectory: fixturesRoot.appendingPathComponent("storage-03-floating", isDirectory: true)
+        )
+        let floatingProd = makeSampleCoordinator(
+            shellState: floatingState,
+            storage: floatingStorage,
             proposalPDF: proposalPDF,
             screenshotPNG: screenshotPNG,
             memoTXT: memoTXT,
-            mockupPNG: mockupPNG
+            mockupPNG: mockupPNG,
+            snippetCount: 4
         )
-        let weatherLive = makeSampleLiveCoordinator(
-            shellState: weatherSceneState,
-            albumArtPNG: sampleAlbumArtPNG
+        let floatingLive = makeSampleLiveCoordinator(
+            shellState: floatingState,
+            albumArtPNG: wideAlbumArtPNG
         )
-        weatherLive.weather.loadPreviewState(
-            locationQuery: "東京",
-            snapshot: WeatherSnapshot(
-                locationName: "東京",
-                temperatureCelsius: 19.2,
-                apparentTemperatureCelsius: 18.5,
-                highCelsius: 22.0,
-                lowCelsius: 13.0,
-                weatherCode: 2,
-                isDay: true,
-                fetchedAt: Date()
-            )
-        )
-        let weatherSlots = makeFullSlots(
-            productivity: weatherProd,
-            liveSystem: weatherLive,
-            shellState: weatherSceneState,
-            increaseContrast: false
+        let floatingSlots = makeSlots(
+            productivity: floatingProd,
+            liveSystem: floatingLive,
+            shellState: floatingState,
+            increaseContrast: false,
+            snippetsInitiallyEditing: false
         )
         try renderPNG(
-            ExpandedNotchedPreview(
+            ExpandedFloatingPillPreview(
+                canvasSize: expandedCanvasSize,
+                geometry: floatingGeo,
+                state: floatingState,
+                sharpBackdrop: floatingBackdropPair.sharp,
+                blurredBackdrop: floatingBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
+                slots: floatingSlots,
+                badge: "03 外部ディスプレイ（ノッチなし）浮遊展開・メニューバー直下 4pt・初期 5 タブ / ピン留め ON"
+            ),
+            size: expandedCanvasSize,
+            to: outputDir.appendingPathComponent("03_expanded_floating_pill.png")
+        )
+
+        // 04: Reduce Transparency + Increase Contrast opaque charcoal fallback
+        try renderTabScene(
+            filename: "04_accessibility_reduce_transparency.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            sharpBackdrop: notchedBackdropPair.sharp,
+            blurredBackdrop: notchedBackdropPair.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .shelf,
+            isPinned: false,
+            reduceTransparency: true,
+            increaseContrast: true,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-04",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "04 Reduce Transparency + Increase Contrast（実コードパス不透明チャコール背景）",
+            snippetCount: 4
+        )
+
+        // 05: Media player with non-square 320x200 artwork proving uncropped square aspectRatio(.fit)
+        try renderTabScene(
+            filename: "05_media_player_square_artwork.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            sharpBackdrop: notchedBackdropPair.sharp,
+            blurredBackdrop: notchedBackdropPair.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs,
+            selectedTab: .media,
+            isPinned: false,
+            reduceTransparency: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-05",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "05 音楽（非正方形 320×200 画像を 96×96 正方形枠内に .fit 無欠損表示・TL/TR/BL/BR 端欠けなし）",
+            snippetCount: 4
+        )
+
+        // 06–08: Remaining default 5 tabs
+        let remainingDefaultTabs: [(filename: String, tab: PocketTab, badge: String)] = [
+            ("06_pdf_merger.png", .pdfMerger, "06 PDF 結合（統一固定サイズ 560×204 pt・内部 ScrollView）"),
+            ("07_image_converter.png", .imageConverter, "07 画像変換（統一固定サイズ 560×204 pt・ガラス調 1600 px 入力欄）"),
+            ("08_clipboard.png", .clipboard, "08 クリップボード履歴（統一固定サイズ 560×204 pt・内部 ScrollView）")
+        ]
+        for (idx, item) in remainingDefaultTabs.enumerated() {
+            try renderTabScene(
+                filename: item.filename,
+                geometry: notchedGeo,
                 canvasSize: expandedCanvasSize,
                 sharpBackdrop: notchedBackdropPair.sharp,
                 blurredBackdrop: notchedBackdropPair.blurred,
                 smokeIntensity: smokeIntensity,
-                selectedTab: .focus,
+                visibleTabs: PocketTab.defaultVisibleTabs,
+                selectedTab: item.tab,
                 isPinned: false,
                 reduceTransparency: false,
                 increaseContrast: false,
-                slots: weatherSlots,
-                customBadgeText: "Stage 4: 集中タブ（任意の天気 ON 時の表示例・初期状態は完全 OFF / 通信ゼロ）"
-            ),
-            size: expandedCanvasSize,
-            to: outputDir.appendingPathComponent("17_stage4_focus_with_weather.png")
+                scale: 2.0,
+                fixturesRoot: fixturesRoot,
+                storageName: "storage-def-\(idx)",
+                sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+                albumArtPNG: wideAlbumArtPNG,
+                outputDir: outputDir,
+                badge: item.badge,
+                snippetCount: 4
+            )
+        }
+
+        // 09: Snippets list with 9 items exercising internal ScrollView overflow + strict Top Safe Inset
+        try renderTabScene(
+            filename: "09_snippets_list_long.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            sharpBackdrop: notchedBackdropPair.sharp,
+            blurredBackdrop: notchedBackdropPair.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs + [.snippets],
+            selectedTab: .snippets,
+            isPinned: false,
+            reduceTransparency: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-09-snippets",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "09 定型文一覧 9 件（初期非表示・設定で ON 時・Top Safe Inset 維持＆内部 ScrollView）",
+            snippetCount: 9
         )
 
+        // 10: Snippets editor mode exercising bounded TextEditor + strict Top Safe Inset
+        try renderTabScene(
+            filename: "10_snippets_editor.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            sharpBackdrop: notchedBackdropPair.sharp,
+            blurredBackdrop: notchedBackdropPair.blurred,
+            smokeIntensity: smokeIntensity,
+            visibleTabs: PocketTab.defaultVisibleTabs + [.snippets],
+            selectedTab: .snippets,
+            isPinned: false,
+            reduceTransparency: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-10-snippets-editor",
+            sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "10 定型文エディタ（ノッチ領域へ一切食い込まず・固定高さ内で TextEditor 完結）",
+            snippetCount: 9,
+            snippetsInitiallyEditing: true
+        )
+
+        // 11–17: Opt-in standalone tabs (default hidden, toggleable in Settings)
+        let optInTabs: [(filename: String, tab: PocketTab, badge: String, enableWeatherPreview: Bool)] = [
+            ("11_ocr.png", .ocr, "11 OCR（初期非表示・統一固定サイズ 560×204 pt）", false),
+            ("12_focus.png", .focus, "12 集中ポモドーロ（初期非表示・独立タブ・24:15）", false),
+            ("13_calendar.png", .calendar, "13 カレンダー（初期非表示・独立タブ・内部 ScrollView）", false),
+            ("14_dev_status.png", .devStatus, "14 開発連携 AI / IDE（初期非表示・独立タブ）", false),
+            ("15_system.png", .system, "15 システム・音声出力（初期非表示・独立タブ・84%）", false),
+            ("16_voice.png", .voice, "16 音声・翻訳（初期非表示・独立タブ）", false),
+            ("17_weather.png", .weather, "17 天気（初期非表示・初期通信ゼロ・任意有効化例）", true)
+        ]
+        for (idx, item) in optInTabs.enumerated() {
+            try renderTabScene(
+                filename: item.filename,
+                geometry: notchedGeo,
+                canvasSize: expandedCanvasSize,
+                sharpBackdrop: notchedBackdropPair.sharp,
+                blurredBackdrop: notchedBackdropPair.blurred,
+                smokeIntensity: smokeIntensity,
+                visibleTabs: PocketTab.defaultVisibleTabs + [item.tab],
+                selectedTab: item.tab,
+                isPinned: false,
+                reduceTransparency: false,
+                increaseContrast: false,
+                scale: 2.0,
+                fixturesRoot: fixturesRoot,
+                storageName: "storage-opt-\(idx)",
+                sampleFiles: (proposalPDF, screenshotPNG, memoTXT, mockupPNG),
+                albumArtPNG: wideAlbumArtPNG,
+                outputDir: outputDir,
+                badge: item.badge,
+                snippetCount: 4,
+                enableWeatherPreview: item.enableWeatherPreview
+            )
+        }
+
         print("All 18 preview PNGs rendered successfully.")
+    }
+
+    private static func renderTabScene(
+        filename: String,
+        geometry: NotchDisplayGeometry,
+        canvasSize: CGSize,
+        sharpBackdrop: NSImage,
+        blurredBackdrop: NSImage,
+        smokeIntensity: Double,
+        visibleTabs: [PocketTab],
+        selectedTab: PocketTab,
+        isPinned: Bool,
+        reduceTransparency: Bool,
+        increaseContrast: Bool,
+        scale: CGFloat,
+        fixturesRoot: URL,
+        storageName: String,
+        sampleFiles: (proposalPDF: URL, screenshotPNG: URL, memoTXT: URL, mockupPNG: URL),
+        albumArtPNG: Data,
+        outputDir: URL,
+        badge: String,
+        snippetCount: Int,
+        snippetsInitiallyEditing: Bool = false,
+        enableWeatherPreview: Bool = false
+    ) throws {
+        let state = PocketShellState(geometry: geometry, visibleTabs: visibleTabs)
+        state.selectedTab = selectedTab
+        state.isPinned = isPinned
+        state.setExpandedImmediatelyForPreview(true)
+
+        let storage = LocalStorageManager(
+            baseDirectory: fixturesRoot.appendingPathComponent(storageName, isDirectory: true)
+        )
+        let prod = makeSampleCoordinator(
+            shellState: state,
+            storage: storage,
+            proposalPDF: sampleFiles.proposalPDF,
+            screenshotPNG: sampleFiles.screenshotPNG,
+            memoTXT: sampleFiles.memoTXT,
+            mockupPNG: sampleFiles.mockupPNG,
+            snippetCount: snippetCount
+        )
+        let live = makeSampleLiveCoordinator(
+            shellState: state,
+            albumArtPNG: albumArtPNG
+        )
+        if enableWeatherPreview {
+            live.weather.loadPreviewState(
+                locationQuery: "東京",
+                snapshot: WeatherSnapshot(
+                    locationName: "東京",
+                    temperatureCelsius: 19.2,
+                    apparentTemperatureCelsius: 18.5,
+                    highCelsius: 22.0,
+                    lowCelsius: 13.0,
+                    weatherCode: 2,
+                    isDay: true,
+                    fetchedAt: Date()
+                )
+            )
+        }
+
+        let slots = makeSlots(
+            productivity: prod,
+            liveSystem: live,
+            shellState: state,
+            increaseContrast: increaseContrast,
+            snippetsInitiallyEditing: snippetsInitiallyEditing
+        )
+
+        try renderPNG(
+            ExpandedNotchedPreview(
+                canvasSize: canvasSize,
+                geometry: geometry,
+                state: state,
+                sharpBackdrop: sharpBackdrop,
+                blurredBackdrop: blurredBackdrop,
+                smokeIntensity: smokeIntensity,
+                reduceTransparency: reduceTransparency,
+                increaseContrast: increaseContrast,
+                slots: slots,
+                badgeText: badge
+            ),
+            size: canvasSize,
+            scale: scale,
+            to: outputDir.appendingPathComponent(filename)
+        )
     }
 
     private static func makeNotchedGeometry(canvasSize: CGSize) -> NotchDisplayGeometry {
@@ -464,11 +482,29 @@ private enum PreviewRenderer {
         return NotchGeometryProvider.computeGeometry(from: snapshot)
     }
 
-    private static func createSampleAlbumArtPNG() throws -> Data {
+    private static func makeFloatingGeometry(canvasSize: CGSize, menuBarHeight: CGFloat) -> NotchDisplayGeometry {
+        let snapshot = ScreenSnapshot(
+            displayID: 2,
+            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
+            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - menuBarHeight),
+            safeAreaTop: 0,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            backingScaleFactor: 2.0,
+            isBuiltIn: false,
+            localizedName: "External Display"
+        )
+        return NotchGeometryProvider.computeGeometry(from: snapshot)
+    }
+
+    /// Creates a deliberately non-square 320x200 artwork PNG with a crisp border and corner markers
+    /// (`TL`, `TR`, `BL`, `BR`) so visual review proves `MediaArtworkView` never crops edges or corners.
+    private static func createNonSquareTestAlbumArtPNG() throws -> Data {
+        let size = CGSize(width: 320, height: 200)
         let artView = ZStack {
             LinearGradient(
                 colors: [
-                    Color(red: 0.14, green: 0.08, blue: 0.34),
+                    Color(red: 0.14, green: 0.09, blue: 0.36),
                     Color(red: 0.56, green: 0.16, blue: 0.58),
                     Color(red: 0.94, green: 0.34, blue: 0.52)
                 ],
@@ -476,7 +512,6 @@ private enum PreviewRenderer {
                 endPoint: .bottomTrailing
             )
 
-            // Glowing synthwave horizon sun
             Circle()
                 .fill(
                     LinearGradient(
@@ -488,12 +523,10 @@ private enum PreviewRenderer {
                         endPoint: .bottom
                     )
                 )
-                .frame(width: 96, height: 96)
-                .offset(y: -6)
-                .shadow(color: Color(red: 1.0, green: 0.45, blue: 0.65).opacity(0.75), radius: 18)
+                .frame(width: 108, height: 108)
+                .offset(y: -4)
 
-            // Subtle horizon stripes
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Spacer()
                 ForEach(0..<4, id: \.self) { idx in
                     Rectangle()
@@ -501,37 +534,52 @@ private enum PreviewRenderer {
                         .frame(height: CGFloat(2 + idx))
                 }
             }
-            .padding(.bottom, 34)
+            .padding(.bottom, 28)
 
-            // Dark silhouette skyline base
+            // Corner markers & crisp outer border to detect any accidental cropping.
             VStack {
+                HStack {
+                    cornerTag("TL")
+                    Spacer()
+                    cornerTag("TR")
+                }
                 Spacer()
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.08, green: 0.06, blue: 0.20).opacity(0.88),
-                        Color(red: 0.16, green: 0.10, blue: 0.36).opacity(0.95)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: 54)
+                HStack {
+                    cornerTag("BL")
+                    Spacer()
+                    cornerTag("BR")
+                }
             }
+            .padding(8)
 
-            // Crisp ambient highlights
-            Circle()
-                .strokeBorder(Color.cyan.opacity(0.45), lineWidth: 1.2)
-                .frame(width: 146, height: 146)
-                .offset(x: -44, y: -48)
+            Text("320×200")
+                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.95))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.black.opacity(0.45)))
+
+            Rectangle()
+                .strokeBorder(Color.white.opacity(0.92), lineWidth: 5)
         }
-        .frame(width: 200, height: 200)
+        .frame(width: size.width, height: size.height)
 
-        let rep = try renderBitmap(artView, size: CGSize(width: 200, height: 200), scale: 1.0)
+        let rep = try renderBitmap(artView, size: size, scale: 1.0)
         guard let png = rep.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "MacNoPocketPreviewRenderer", code: 5, userInfo: [
-                NSLocalizedDescriptionKey: "Failed to encode sample album artwork PNG"
+                NSLocalizedDescriptionKey: "Failed to encode non-square sample album artwork PNG"
             ])
         }
         return png
+    }
+
+    private static func cornerTag(_ label: String) -> some View {
+        Text(label)
+            .font(.system(size: 15, weight: .heavy, design: .monospaced))
+            .foregroundStyle(Color.black)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.yellow))
     }
 
     private static func makeSampleLiveCoordinator(
@@ -574,7 +622,6 @@ private enum PreviewRenderer {
             )
         ]
 
-        // Media: rich active track with album cover artwork
         live.media.loadPreviewState(
             track: MediaTrackSnapshot(
                 source: .appleMusic,
@@ -590,7 +637,6 @@ private enum PreviewRenderer {
             outputDevices: sampleDevices
         )
 
-        // Focus: active 24:15 session echoing spec artwork
         live.focus.loadPreviewState(
             phase: .work,
             remaining: 24 * 60 + 15,
@@ -598,7 +644,6 @@ private enum PreviewRenderer {
             isRunning: true
         )
 
-        // Calendar: 2 upcoming events, first with Zoom join link
         let now = Date()
         live.calendar.loadPreviewEvents([
             UpcomingCalendarEvent(
@@ -620,16 +665,25 @@ private enum PreviewRenderer {
                 calendarName: "開発",
                 location: "Google Meet",
                 meetingURL: URL(string: "https://meet.google.com/abc-defg-hij")
+            ),
+            UpcomingCalendarEvent(
+                id: "evt-3",
+                title: "スプリント振り返り",
+                startDate: now.addingTimeInterval(300 * 60),
+                endDate: now.addingTimeInterval(345 * 60),
+                isAllDay: false,
+                calendarName: "開発",
+                location: "会議室 B",
+                meetingURL: nil
             )
         ])
 
-        // DevStatus: previous completed + current running (strictly explicit fields, zero fabricated tokens/costs)
         live.devStatus.ingest(
             DevStatusEvent(
                 state: .completed,
-                source: "Xcode CLI",
+                source: "Swift CLI",
                 title: "MacNoPocketCoreCheck",
-                message: "全12テスト項目 PASS",
+                message: "統一フレーム・タブ設定・Top Safe Inset PASS",
                 progress: 100,
                 updatedAt: now.addingTimeInterval(-180)
             )
@@ -638,14 +692,13 @@ private enum PreviewRenderer {
             DevStatusEvent(
                 state: .running,
                 source: "Claude Code",
-                title: "Stage 3 リリースビルド検証",
+                title: "Stage 5 UI 改修検証",
                 message: "MacNoPocketLiveSystemCheck 実行中",
-                progress: 68,
+                progress: 72,
                 updatedAt: now
             )
         )
 
-        // SystemStatus: 84% battery + 3 sample CoreAudio devices
         live.systemStatus.loadPreviewState(
             battery: SystemBatteryInfo(
                 hasBattery: true,
@@ -657,7 +710,6 @@ private enum PreviewRenderer {
             devices: sampleDevices
         )
 
-        // Voice: sample on-device transcript + local translation
         live.voice.language = .japanese
         live.voice.transcript = "明日の午前10時から Liquid Glass のデザインレビューを開始します。"
         live.voice.translatedText = "The Liquid Glass design review will start at 10:00 AM tomorrow."
@@ -672,7 +724,8 @@ private enum PreviewRenderer {
         proposalPDF: URL,
         screenshotPNG: URL,
         memoTXT: URL,
-        mockupPNG: URL
+        mockupPNG: URL,
+        snippetCount: Int
     ) -> ProductivityCoordinator {
         let coordinator = ProductivityCoordinator(
             shellState: shellState,
@@ -680,10 +733,9 @@ private enum PreviewRenderer {
             storage: storage
         )
 
-        // Shelf (reference-only; add reverse order so proposalPDF appears first)
         coordinator.shelf.addFiles([memoTXT, screenshotPNG, proposalPDF])
 
-        // Clipboard (keep isRecordingEnabled == false so headless CI never touches NSPasteboard.general)
+        // Keep Clipboard recording OFF so headless CI never touches NSPasteboard.general.
         let now = Date()
         coordinator.clipboard.insertManualEntry(
             ClipboardEntry(kind: .image, imageFilename: "screenshot_UI.png", createdAt: now.addingTimeInterval(-360), isPinned: false)
@@ -698,48 +750,39 @@ private enum PreviewRenderer {
             ClipboardEntry(kind: .text, textContent: "https://developer.apple.com/documentation/vision", createdAt: now.addingTimeInterval(-10), isPinned: true)
         )
 
-        // Snippets
-        coordinator.snippets.add(
-            title: "挨拶メール",
-            body: "お世話になっております。{{date_jp}} の進捗をご共有いたします。",
-            shortcutKeyword: "hi",
-            category: "仕事"
-        )
-        coordinator.snippets.add(
-            title: "議事録テンプレ",
-            body: "# {{date}} 定例ミーティング\n- 議題:\n- 決定事項:",
-            shortcutKeyword: "mtg",
-            category: "記録"
-        )
-        coordinator.snippets.add(
-            title: "リリースビルド",
-            body: "swift build -c release && ./scripts/build_app.sh",
-            shortcutKeyword: "rel",
-            category: "開発"
-        )
-        coordinator.snippets.add(
-            title: "引用スタンプ",
-            body: "[{{datetime}}] {{clipboard}}",
-            shortcutKeyword: "clip",
-            category: "記録"
-        )
+        let snippetSeeds: [(title: String, body: String, keyword: String, category: String)] = [
+            ("挨拶メール", "お世話になっております。{{date_jp}} の進捗をご共有いたします。", "hi", "仕事"),
+            ("議事録テンプレ", "# {{date}} 定例ミーティング\n- 議題:\n- 決定事項:", "mtg", "記録"),
+            ("リリースビルド", "swift build -c release && ./scripts/build_app.sh", "rel", "開発"),
+            ("引用スタンプ", "[{{datetime}}] {{clipboard}}", "clip", "記録"),
+            ("PR レビュー依頼", "ご確認をお願いいたします。変更点・未検証項目を本文にまとめています。", "pr", "開発"),
+            ("障害一次報告", "現在事象を調査中です。確認でき次第 {{time}} 目安で追報いたします。", "inc", "運用"),
+            ("感謝メッセージ", "迅速なご対応ありがとうございました。引き続きよろしくお願いいたします。", "thx", "仕事"),
+            ("日程候補送付", "下記の日程でご都合いかがでしょうか。\n- 候補1:\n- 候補2:", "cal", "仕事"),
+            ("動作確認チェック", "- ビルド成功\n- 実機未検証項目を明記\n- スクリーンショット添付", "chk", "開発")
+        ]
+        for seed in snippetSeeds.prefix(snippetCount) {
+            coordinator.snippets.add(
+                title: seed.title,
+                body: seed.body,
+                shortcutKeyword: seed.keyword,
+                category: seed.category
+            )
+        }
 
-        // OCR
         coordinator.ocr.sourceDescription = "screenshot_UI.png"
         coordinator.ocr.extractedText = """
-        Macのポケット — Stage 2 プレビュー
+        Macのポケット — OCR プレビュー
         Vision オンデバイス OCR（日本語 / English）
         外部送信ゼロで端末内のみでテキストを抽出します。
         """
 
-        // Image Converter
         coordinator.imageConverter.addFiles([screenshotPNG, mockupPNG])
         coordinator.imageConverter.format = .jpeg
         coordinator.imageConverter.quality = 0.85
         coordinator.imageConverter.isResizeEnabled = true
         coordinator.imageConverter.maxDimensionText = "1600"
 
-        // PDF Merger
         coordinator.pdfMerger.items = [
             PDFMergeInputItem(url: proposalPDF, displayName: "表紙_企画書.pdf", pageCount: 1, isImage: false),
             PDFMergeInputItem(url: proposalPDF, displayName: "仕様書_本文.pdf", pageCount: 2, isImage: false),
@@ -749,119 +792,140 @@ private enum PreviewRenderer {
         return coordinator
     }
 
-    private static func makeStage2Slots(
-        coordinator: ProductivityCoordinator,
-        shellState: PocketShellState,
-        increaseContrast: Bool
-    ) -> PocketModuleSlots {
-        PocketModuleSlots(
-            pocketShelfCard: {
-                AnyView(
-                    ShelfCardView(
-                        store: coordinator.shelf,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast,
-                        onSendToOCR: { _ in },
-                        onSendToImageConverter: { _ in },
-                        onSendToPDFMerger: { _ in },
-                        onDropFeedback: {}
-                    )
-                )
-            },
-            toolsTab: {
-                AnyView(
-                    ToolsTabView(
-                        coordinator: coordinator,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast
-                    )
-                )
-            }
-        )
-    }
-
-    private static func makeFullSlots(
+    private static func makeSlots(
         productivity: ProductivityCoordinator,
         liveSystem: LiveSystemCoordinator,
         shellState: PocketShellState,
-        increaseContrast: Bool
+        increaseContrast: Bool,
+        snippetsInitiallyEditing: Bool
     ) -> PocketModuleSlots {
         PocketModuleSlots(
-            pocketShelfCard: {
-                AnyView(
-                    ShelfCardView(
-                        store: productivity.shelf,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast,
-                        onSendToOCR: { _ in },
-                        onSendToImageConverter: { _ in },
-                        onSendToPDFMerger: { _ in },
-                        onDropFeedback: {}
+            contentForTab: { tab in
+                switch tab {
+                case .shelf:
+                    return AnyView(
+                        ShelfCardView(
+                            store: productivity.shelf,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onSendToOCR: { _ in },
+                            onSendToImageConverter: { _ in },
+                            onSendToPDFMerger: { _ in },
+                            onDropFeedback: {}
+                        )
                     )
-                )
-            },
-            pocketMediaCard: {
-                AnyView(
-                    PocketMediaCardView(
-                        store: liveSystem.media,
-                        increaseContrast: increaseContrast,
-                        reduceMotion: true,
-                        onOpenMediaTab: {},
-                        onFeedback: {}
+                case .media:
+                    return AnyView(
+                        MediaModuleView(
+                            store: liveSystem.media,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            reduceMotion: true,
+                            onFeedback: {}
+                        )
                     )
-                )
-            },
-            pocketFocusDevCard: {
-                AnyView(
-                    PocketFocusDevCardView(
-                        focusStore: liveSystem.focus,
-                        devStore: liveSystem.devStatus,
-                        increaseContrast: increaseContrast,
-                        onOpenFocusTab: {},
-                        onOpenDevTab: {},
-                        onFeedback: {}
+                case .pdfMerger:
+                    return AnyView(
+                        PDFMergerModuleView(
+                            store: productivity.pdfMerger,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
                     )
-                )
-            },
-            toolsTab: {
-                AnyView(
-                    ToolsTabView(
-                        coordinator: productivity,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast
+                case .imageConverter:
+                    return AnyView(
+                        ImageConverterModuleView(
+                            store: productivity.imageConverter,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
                     )
-                )
-            },
-            mediaTab: {
-                AnyView(
-                    MediaModuleView(
-                        store: liveSystem.media,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast,
-                        reduceMotion: true,
-                        onFeedback: {}
+                case .clipboard:
+                    return AnyView(
+                        ClipboardModuleView(
+                            store: productivity.clipboard,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
                     )
-                )
-            },
-            focusTab: {
-                AnyView(
-                    FocusTabView(
-                        focusStore: liveSystem.focus,
-                        calendarStore: liveSystem.calendar,
-                        weatherStore: liveSystem.weather,
-                        increaseContrast: increaseContrast,
-                        onFeedback: {}
+                case .snippets:
+                    return AnyView(
+                        SnippetModuleView(
+                            store: productivity.snippets,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            initialIsEditing: snippetsInitiallyEditing,
+                            initialDraftTitle: snippetsInitiallyEditing ? "週次進捗レポート" : "",
+                            initialDraftKeyword: snippetsInitiallyEditing ? "rep" : "",
+                            initialDraftCategory: snippetsInitiallyEditing ? "仕事" : "一般",
+                            initialDraftBody: snippetsInitiallyEditing ? "# {{date_jp}} 進捗\n- 完了: ノッチ食い込み修正・固定サイズ統一\n- 次回: 実機での Liquid Glass 透過確認\n- 備考: テキスト領域は固定高さ内でスクロールします。\n- 追加行 5\n- 追加行 6" : "",
+                            onFeedback: {}
+                        )
                     )
-                )
-            },
-            devTab: {
-                AnyView(
-                    DevSystemTabView(
-                        coordinator: liveSystem,
-                        shellState: shellState,
-                        increaseContrast: increaseContrast
+                case .ocr:
+                    return AnyView(
+                        OCRModuleView(
+                            store: productivity.ocr,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onSaveAsSnippet: { _ in },
+                            onFeedback: {}
+                        )
                     )
-                )
+                case .focus:
+                    return AnyView(
+                        FocusModuleView(
+                            store: liveSystem.focus,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .calendar:
+                    return AnyView(
+                        CalendarModuleView(
+                            store: liveSystem.calendar,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .devStatus:
+                    return AnyView(
+                        DevStatusModuleView(
+                            store: liveSystem.devStatus,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .system:
+                    return AnyView(
+                        SystemStatusModuleView(
+                            store: liveSystem.systemStatus,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .voice:
+                    return AnyView(
+                        VoiceModuleView(
+                            store: liveSystem.voice,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .weather:
+                    return AnyView(
+                        WeatherModuleView(
+                            store: liveSystem.weather,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                }
             }
         )
     }
@@ -969,51 +1033,32 @@ private enum PreviewRenderer {
     }
 }
 
-// MARK: - Scene 1 & 4: Expanded Notched Display
+// MARK: - Expanded Notched Display
 
 private struct ExpandedNotchedPreview: View {
     let canvasSize: CGSize
+    let geometry: NotchDisplayGeometry
+    let state: PocketShellState
     let sharpBackdrop: NSImage
     let blurredBackdrop: NSImage
     let smokeIntensity: Double
-    let selectedTab: PocketTab
-    let isPinned: Bool
     let reduceTransparency: Bool
     let increaseContrast: Bool
-    var slots: PocketModuleSlots = PocketModuleSlots()
-    var customBadgeText: String? = nil
+    let slots: PocketModuleSlots
+    let badgeText: String
 
     var body: some View {
-        let notchWidth: CGFloat = 200
-        let notchHeight: CGFloat = 32
-        let snapshot = ScreenSnapshot(
-            displayID: 1,
-            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
-            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - notchHeight),
-            safeAreaTop: notchHeight,
-            auxiliaryTopLeftArea: CGRect(x: 0, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
-            auxiliaryTopRightArea: CGRect(x: (canvasSize.width + notchWidth) / 2, y: canvasSize.height - notchHeight, width: (canvasSize.width - notchWidth) / 2, height: notchHeight),
-            backingScaleFactor: 2.0,
-            isBuiltIn: true,
-            localizedName: "MacBook Pro"
-        )
-        let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geometry.expandedPanelFrame(for: selectedTab).size
-        let state = PocketShellState(geometry: geometry)
-        state.isExpanded = true
-        state.selectedTab = selectedTab
-        state.isPinned = isPinned
-
+        let cardSize = geometry.expandedCardSize()
         let silhouette = OverlaySilhouetteShape(
             isNotched: true,
             isExpanded: true,
-            notchWidth: notchWidth,
-            notchHeight: notchHeight,
+            notchWidth: geometry.notchWidth,
+            notchHeight: geometry.notchHeight,
             shoulderRadius: DesignTokens.expandedNotchShoulderRadius,
             bottomCornerRadius: DesignTokens.expandedOuterRadius
         )
 
-        return ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
             Image(nsImage: sharpBackdrop)
                 .resizable()
                 .frame(width: canvasSize.width, height: canvasSize.height)
@@ -1027,11 +1072,11 @@ private struct ExpandedNotchedPreview: View {
                     reduceTransparency: true,
                     increaseContrast: increaseContrast
                 )
-                .frame(width: panelSize.width, height: panelSize.height)
+                .frame(width: cardSize.width, height: cardSize.height)
             } else {
                 SimulatedGlassPanelBackdrop(
                     canvasSize: canvasSize,
-                    panelSize: panelSize,
+                    panelSize: cardSize,
                     panelTopOffset: 0,
                     blurredBackdrop: blurredBackdrop,
                     silhouette: silhouette,
@@ -1044,48 +1089,42 @@ private struct ExpandedNotchedPreview: View {
                 state: state,
                 reduceTransparency: reduceTransparency,
                 increaseContrast: increaseContrast,
+                reduceMotion: false,
                 slots: slots,
                 onSelectTab: { _ in },
                 onTogglePin: {},
                 onOpenSettings: {}
             )
-            .frame(width: panelSize.width, height: panelSize.height)
+            .frame(width: cardSize.width, height: cardSize.height, alignment: .top)
 
-            SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
+            SimulatedHardwareNotchCutout(width: geometry.notchWidth, height: geometry.notchHeight)
 
-            previewBadge(
-                customBadgeText ?? (
-                    reduceTransparency
-                        ? "実装ビュー描画（Reduce Transparency + Increase Contrast 実コードパス）"
-                        : "実装ビュー描画（スモーク 56% / 背景ボカシは CoreImage 近似・実屈折は実機確認）"
-                )
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 10)
+            previewBadge(badgeText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 10)
         }
         .frame(width: canvasSize.width, height: canvasSize.height)
         .clipped()
     }
 }
 
-// MARK: - Scene 2: Resting States Comparison
+// MARK: - Scene 02: Resting States Comparison (Notched = Completely Invisible)
 
 private struct RestingComparisonPreview: View {
     let screenSize: CGSize
     let notchedBackdrop: (sharp: NSImage, blurred: NSImage)
     let floatingBackdrop: (sharp: NSImage, blurred: NSImage)
-    let smokeIntensity: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Macのポケット — 閉状態（Resting States）実装ビュー比較")
+                Text("Macのポケット — 閉状態（Resting States）比較")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.95))
                 Spacer()
-                Text("SwiftUI 実装コンポーネント描画（@2x / 背景ボカシは CoreImage 近似）")
+                Text("ノッチあり = 完全非表示 / ノッチなし = メニューバー内の極小ハンドル（56×4 pt）")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.68))
             }
 
             HStack(spacing: 24) {
@@ -1096,17 +1135,6 @@ private struct RestingComparisonPreview: View {
         .padding(24)
         .frame(width: 1240, height: 380)
         .background(Color(red: 0.10, green: 0.11, blue: 0.14))
-    }
-
-    private var liveSampleStatus: PocketCollapsedStatus {
-        PocketCollapsedStatus(
-            focusRemainingText: "24:15",
-            focusProgress: 0.35,
-            isFocusRunning: true,
-            isMediaPlaying: true,
-            mediaShortTitle: "Midnight City",
-            isDevRunning: true
-        )
     }
 
     private var notchedCard: some View {
@@ -1124,18 +1152,10 @@ private struct RestingComparisonPreview: View {
             localizedName: "MacBook Pro"
         )
         let geo = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geo.collapsedPanelFrame().size
-        let silhouette = OverlaySilhouetteShape(
-            isNotched: true,
-            isExpanded: false,
-            notchWidth: notchWidth,
-            notchHeight: notchHeight,
-            shoulderRadius: DesignTokens.collapsedNotchShoulderRadius,
-            bottomCornerRadius: DesignTokens.collapsedNotchBottomRadius
-        )
+        let triggerSize = geo.collapsedPanelFrame().size
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ノッチあり（MacBook 内蔵ディスプレイ・集中 24:15 / 音楽 / AI 稼働中）")
+            Text("ノッチあり（UI 要素ゼロ・完全非表示／物理ノッチ矩形のみホバー判定）")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.90))
 
@@ -1144,18 +1164,8 @@ private struct RestingComparisonPreview: View {
                     .resizable()
                     .frame(width: screenSize.width, height: screenSize.height)
 
-                SimulatedGlassPanelBackdrop(
-                    canvasSize: screenSize,
-                    panelSize: panelSize,
-                    panelTopOffset: 0,
-                    blurredBackdrop: notchedBackdrop.blurred,
-                    silhouette: silhouette,
-                    smokeIntensity: smokeIntensity,
-                    increaseContrast: false
-                )
-
-                PocketCollapsedView(geometry: geo, status: liveSampleStatus, onTap: {})
-                    .frame(width: panelSize.width, height: panelSize.height)
+                PocketCollapsedView(geometry: geo, nonNotchedStyle: .minimalHandle)
+                    .frame(width: triggerSize.width, height: triggerSize.height)
 
                 SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
             }
@@ -1183,19 +1193,10 @@ private struct RestingComparisonPreview: View {
         )
         let geo = NotchGeometryProvider.computeGeometry(from: snapshot)
         let collapsedFrame = geo.collapsedPanelFrame()
-        let panelSize = collapsedFrame.size
         let topOffset = screenSize.height - collapsedFrame.maxY
-        let silhouette = OverlaySilhouetteShape(
-            isNotched: false,
-            isExpanded: false,
-            notchWidth: 0,
-            notchHeight: 0,
-            shoulderRadius: 0,
-            bottomCornerRadius: DesignTokens.floatingPillCornerRadius
-        )
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ノッチなし（外部ディスプレイ・ステータスバー内に完全格納・下側にはみ出しなし）")
+            Text("ノッチなし（外部画面・メニューバー内に極小 56×4 pt ハンドルのみ／非表示も選択可）")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.90))
 
@@ -1204,18 +1205,8 @@ private struct RestingComparisonPreview: View {
                     .resizable()
                     .frame(width: screenSize.width, height: screenSize.height)
 
-                SimulatedGlassPanelBackdrop(
-                    canvasSize: screenSize,
-                    panelSize: panelSize,
-                    panelTopOffset: topOffset,
-                    blurredBackdrop: floatingBackdrop.blurred,
-                    silhouette: silhouette,
-                    smokeIntensity: smokeIntensity,
-                    increaseContrast: false
-                )
-
-                PocketCollapsedView(geometry: geo, status: liveSampleStatus, onTap: {})
-                    .frame(width: panelSize.width, height: panelSize.height)
+                PocketCollapsedView(geometry: geo, nonNotchedStyle: .minimalHandle)
+                    .frame(width: collapsedFrame.width, height: collapsedFrame.height)
                     .padding(.top, topOffset)
             }
             .frame(width: screenSize.width, height: screenSize.height)
@@ -1228,37 +1219,21 @@ private struct RestingComparisonPreview: View {
     }
 }
 
-// MARK: - Scene 3: Expanded Floating Pill (.tools Empty + Pinned)
+// MARK: - Scene 03: Expanded Floating Pill (Non-Notched)
 
 private struct ExpandedFloatingPillPreview: View {
     let canvasSize: CGSize
+    let geometry: NotchDisplayGeometry
+    let state: PocketShellState
     let sharpBackdrop: NSImage
     let blurredBackdrop: NSImage
     let smokeIntensity: Double
-    let selectedTab: PocketTab
-    let isPinned: Bool
+    let slots: PocketModuleSlots
+    let badge: String
 
     var body: some View {
-        let menuBarHeight: CGFloat = 24
-        let snapshot = ScreenSnapshot(
-            displayID: 2,
-            frame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height),
-            visibleFrame: CGRect(x: 0, y: 0, width: canvasSize.width, height: canvasSize.height - menuBarHeight),
-            safeAreaTop: 0,
-            auxiliaryTopLeftArea: nil,
-            auxiliaryTopRightArea: nil,
-            backingScaleFactor: 2.0,
-            isBuiltIn: false,
-            localizedName: "External Display"
-        )
-        let geometry = NotchGeometryProvider.computeGeometry(from: snapshot)
-        let panelSize = geometry.expandedPanelFrame(for: selectedTab).size
-        let topOffset = menuBarHeight + DesignTokens.floatingPillTopOffset
-        let state = PocketShellState(geometry: geometry)
-        state.isExpanded = true
-        state.selectedTab = selectedTab
-        state.isPinned = isPinned
-
+        let cardSize = geometry.expandedCardSize()
+        let topOffset = geometry.expandedCardTopOffset()
         let silhouette = OverlaySilhouetteShape(
             isNotched: false,
             isExpanded: true,
@@ -1268,14 +1243,14 @@ private struct ExpandedFloatingPillPreview: View {
             bottomCornerRadius: DesignTokens.expandedOuterRadius
         )
 
-        return ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
             Image(nsImage: sharpBackdrop)
                 .resizable()
                 .frame(width: canvasSize.width, height: canvasSize.height)
 
             SimulatedGlassPanelBackdrop(
                 canvasSize: canvasSize,
-                panelSize: panelSize,
+                panelSize: cardSize,
                 panelTopOffset: topOffset,
                 blurredBackdrop: blurredBackdrop,
                 silhouette: silhouette,
@@ -1287,14 +1262,16 @@ private struct ExpandedFloatingPillPreview: View {
                 state: state,
                 reduceTransparency: false,
                 increaseContrast: false,
+                reduceMotion: false,
+                slots: slots,
                 onSelectTab: { _ in },
                 onTogglePin: {},
                 onOpenSettings: {}
             )
-            .frame(width: panelSize.width, height: panelSize.height)
+            .frame(width: cardSize.width, height: cardSize.height, alignment: .top)
             .padding(.top, topOffset)
 
-            previewBadge("外部ディスプレイ浮遊展開・ツールタブ（Empty 状態）・ピン留め ON（背景ボカシは CoreImage 近似）")
+            previewBadge(badge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 10)
         }
@@ -1421,7 +1398,6 @@ private struct SimulatedDesktopBackdrop: View {
                     .padding(.horizontal, 44)
             }
 
-            // Simulated macOS menu bar
             HStack(spacing: 12) {
                 Text("Finder")
                     .font(.system(size: 11, weight: .semibold))
@@ -1449,7 +1425,6 @@ private struct SimulatedDesktopBackdrop: View {
 
     private var splitWindows: some View {
         HStack(spacing: 18) {
-            // Left: Dark code editor
             VStack(alignment: .leading, spacing: 0) {
                 windowTitleBar(dark: true)
                 VStack(alignment: .leading, spacing: 7) {
@@ -1474,7 +1449,6 @@ private struct SimulatedDesktopBackdrop: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: .black.opacity(0.28), radius: 14, y: 8)
 
-            // Right: Bright white browser window
             VStack(alignment: .leading, spacing: 0) {
                 windowTitleBar(dark: false)
                 VStack(alignment: .leading, spacing: 10) {

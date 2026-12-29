@@ -25,40 +25,43 @@ public enum DesignTokens {
     public static let floatingPillCornerRadius: CGFloat = 11
     public static let floatingPillTopOffset: CGFloat = 6
 
-    /// Compact Dynamic Island body sizes below the notch bar (tab-adaptive).
-    public static let compactExpandedBodySize = CGSize(width: 536, height: 162)
-    public static let mediaExpandedBodySize = CGSize(width: 548, height: 186)
-    public static let focusExpandedBodySize = CGSize(width: 548, height: 196)
-    public static let devExpandedBodySize = CGSize(width: 548, height: 224)
-    public static let toolsExpandedBodySize = CGSize(width: 548, height: 218)
+    /// Single unified expanded body size shared by ALL tabs to eliminate jitter/resizing on tab switches.
+    public static let unifiedExpandedBodySize = CGSize(width: 560, height: 204)
 
-    /// Default expanded content size (Pocket overview).
-    public static let expandedPanelSize = compactExpandedBodySize
+    /// Default expanded content size (identical across every tab).
+    public static let expandedPanelSize = unifiedExpandedBodySize
+
+    /// Height of the integrated tab bar strip rendered strictly below the Top Safe Inset.
+    public static let tabBarHeight: CGFloat = 32
+
+    /// Extra vertical breathing room below the physical hardware notch cutout.
+    public static let expandedTopNotchExtraClearance: CGFloat = 4
+
+    /// Bottom padding inside the expanded card below tab content.
+    public static let expandedBottomPadding: CGFloat = 12
 
     /// Height of the integrated top header strip on non-notched floating-pill displays.
-    public static let floatingExpandedHeaderHeight: CGFloat = 32
+    public static let floatingExpandedHeaderHeight: CGFloat = tabBarHeight
 
-    public static let collapsedNotchWingWidth: CGFloat = 68
+    /// Centered trigger width inside the OS menu bar on non-notched displays.
+    public static let nonNotchedTriggerWidth: CGFloat = 128
+
+    /// Minimal resting handle drawn inside the OS menu bar on non-notched displays (default style).
+    public static let nonNotchedHandleSize = CGSize(width: 56, height: 4)
+
+    /// Gap between the OS menu bar and the expanded card on non-notched displays.
+    public static let nonNotchedFloatingGap: CGFloat = 4
+
+    public static let collapsedNotchWingWidth: CGFloat = 0
     public static let collapsedNotchMinHeight: CGFloat = 24
 
     public static let innerCardPadding: CGFloat = 10
     public static let innerCardMinimumRadius: CGFloat = 10
     public static let tabBarCornerPadding: CGFloat = 4
 
-    /// Returns the dynamic body size (below the top notch/header strip) for each tab.
+    /// Returns the unified fixed body size for every tab so switching tabs never resizes or jumps the island.
     public static func expandedBodySize(for tab: PocketTab) -> CGSize {
-        switch tab {
-        case .pocket:
-            return compactExpandedBodySize
-        case .tools:
-            return toolsExpandedBodySize
-        case .media:
-            return mediaExpandedBodySize
-        case .focus:
-            return focusExpandedBodySize
-        case .dev:
-            return devExpandedBodySize
-        }
+        unifiedExpandedBodySize
     }
 
     /// Computes a concentric inner radius for macOS 14–15 fallback or programmatic calculations.
@@ -156,23 +159,17 @@ public enum DesignTokens {
     public static let captionFont = Font.system(size: 11, weight: .medium)
     public static let microFont = Font.system(size: 10, weight: .medium)
 
-    // MARK: - Motion (Spec §1.4: 0.18–0.28s subdued spring / ease-out, fade on Reduce Motion)
+    // MARK: - Motion (delegated to MotionTokens single source of truth)
     public static func openAnimation(reduceMotion: Bool) -> Animation {
-        reduceMotion
-            ? .easeInOut(duration: 0.15)
-            : .spring(duration: 0.24, bounce: 0.10)
+        MotionTokens.expand(reduceMotion: reduceMotion)
     }
 
     public static func closeAnimation(reduceMotion: Bool) -> Animation {
-        reduceMotion
-            ? .easeInOut(duration: 0.14)
-            : .easeOut(duration: 0.20)
+        MotionTokens.collapse(reduceMotion: reduceMotion)
     }
 
     public static func tabAnimation(reduceMotion: Bool) -> Animation {
-        reduceMotion
-            ? .easeInOut(duration: 0.12)
-            : .spring(duration: 0.22, bounce: 0.08)
+        MotionTokens.tabSwitch(reduceMotion: reduceMotion)
     }
 }
 
@@ -193,6 +190,7 @@ public struct PocketAccentButtonStyle: ButtonStyle {
 
 private struct PocketAccentButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let configuration: ButtonStyle.Configuration
     let accent: Color
     let compact: Bool
@@ -201,10 +199,10 @@ private struct PocketAccentButtonBody: View {
         configuration.label
             .font(compact ? DesignTokens.microFont : DesignTokens.captionFont)
             .foregroundStyle(isEnabled ? DesignTokens.primaryText : DesignTokens.tertiaryText)
-            .padding(.horizontal, compact ? 8 : 10)
-            .padding(.vertical, compact ? 3 : 4)
+            .padding(.horizontal, compact ? 8 : 12)
+            .padding(.vertical, compact ? 4 : 4)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         isEnabled
                             ? accent.opacity(configuration.isPressed ? 0.44 : 0.30)
@@ -212,12 +210,14 @@ private struct PocketAccentButtonBody: View {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(
                         isEnabled ? accent.opacity(0.62) : Color.white.opacity(0.12),
                         lineWidth: 0.75
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(MotionTokens.micro(reduceMotion: reduceMotion), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

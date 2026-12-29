@@ -160,8 +160,9 @@ public struct SystemStatusModuleView: View {
                 .foregroundStyle(DesignTokens.tertiaryText)
                 .lineLimit(1)
         }
-        .padding(DesignTokens.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onAppear {
             store.refresh()
         }
