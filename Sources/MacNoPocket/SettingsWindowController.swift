@@ -1,5 +1,6 @@
 import AppKit
 import MacNoPocketCore
+import MacNoPocketLiveSystem
 import MacNoPocketProductivity
 import SwiftUI
 
@@ -12,6 +13,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let haptics: HapticsService
     private let accessibility: AccessibilityMonitor
     private let clipboardStore: ClipboardStore
+    private let focusStore: FocusStore
+    private let calendarStore: CalendarStore
+    private let devStatusStore: DevStatusStore
 
     private var window: NSWindow?
 
@@ -21,7 +25,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         geometryProvider: NotchGeometryProvider,
         haptics: HapticsService,
         accessibility: AccessibilityMonitor,
-        clipboardStore: ClipboardStore
+        clipboardStore: ClipboardStore,
+        focusStore: FocusStore,
+        calendarStore: CalendarStore,
+        devStatusStore: DevStatusStore
     ) {
         self.preferences = preferences
         self.shellState = shellState
@@ -29,6 +36,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.haptics = haptics
         self.accessibility = accessibility
         self.clipboardStore = clipboardStore
+        self.focusStore = focusStore
+        self.calendarStore = calendarStore
+        self.devStatusStore = devStatusStore
         super.init()
     }
 
@@ -45,12 +55,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             geometryProvider: geometryProvider,
             haptics: haptics,
             accessibility: accessibility,
-            clipboardStore: clipboardStore
+            clipboardStore: clipboardStore,
+            focusStore: focusStore,
+            calendarStore: calendarStore,
+            devStatusStore: devStatusStore
         )
 
         let hosting = NSHostingView(rootView: contentView)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -80,6 +93,9 @@ private struct CoreSettingsView: View {
     let haptics: HapticsService
     let accessibility: AccessibilityMonitor
     @Bindable var clipboardStore: ClipboardStore
+    @Bindable var focusStore: FocusStore
+    @Bindable var calendarStore: CalendarStore
+    @Bindable var devStatusStore: DevStatusStore
 
     @State private var newExcludedBundleID: String = ""
 
@@ -130,6 +146,13 @@ private struct CoreSettingsView: View {
                     }
                     .disabled(!preferences.isHapticsEnabled)
                 }
+            }
+
+            Section("集中（ポモドーロタイマー）") {
+                Stepper("作業時間: \(focusStore.settings.workMinutes) 分", value: $focusStore.settings.workMinutes, in: 5...90, step: 5)
+                Stepper("短休憩: \(focusStore.settings.shortBreakMinutes) 分", value: $focusStore.settings.shortBreakMinutes, in: 1...30, step: 1)
+                Stepper("長休憩: \(focusStore.settings.longBreakMinutes) 分", value: $focusStore.settings.longBreakMinutes, in: 5...45, step: 5)
+                Toggle("フェーズ終了時にサウンドを鳴らす", isOn: $focusStore.settings.soundEnabled)
             }
 
             Section("クリップボード履歴（オプトイン・ローカル保存）") {
@@ -186,6 +209,22 @@ private struct CoreSettingsView: View {
                 }
             }
 
+            Section("ローカル AI / IDE 連携 & 権限状態") {
+                LabeledContent("Unix Socket（0600）") {
+                    Text(devStatusStore.isListening ? "待受中" : "停止")
+                        .foregroundStyle(devStatusStore.isListening ? .green : .secondary)
+                }
+                Text(devStatusStore.socketPath)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+
+                LabeledContent("カレンダー権限") {
+                    Text(calendarStore.authState.localizedLabel)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("対象ディスプレイ") {
                 Picker("表示先", selection: $preferences.displaySelectionMode) {
                     ForEach(DisplaySelectionMode.allCases) { mode in
@@ -225,6 +264,6 @@ private struct CoreSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 600)
+        .frame(width: 540, height: 640)
     }
 }

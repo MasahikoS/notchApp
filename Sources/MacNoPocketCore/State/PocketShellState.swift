@@ -62,7 +62,34 @@ public enum PocketTab: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Shared observable UI state for the overlay panel and empty tab shell.
+/// Lightweight live snapshot shown on the resting collapsed notch bar or floating pill.
+/// Strictly static at rest (no continuous animations when collapsed, Spec §1.4 & §2.8).
+public struct PocketCollapsedStatus: Equatable, Sendable {
+    public var focusRemainingText: String?
+    public var focusProgress: Double?
+    public var isFocusRunning: Bool
+    public var isMediaPlaying: Bool
+    public var mediaShortTitle: String?
+    public var isDevRunning: Bool
+
+    public init(
+        focusRemainingText: String? = nil,
+        focusProgress: Double? = nil,
+        isFocusRunning: Bool = false,
+        isMediaPlaying: Bool = false,
+        mediaShortTitle: String? = nil,
+        isDevRunning: Bool = false
+    ) {
+        self.focusRemainingText = focusRemainingText
+        self.focusProgress = focusProgress
+        self.isFocusRunning = isFocusRunning
+        self.isMediaPlaying = isMediaPlaying
+        self.mediaShortTitle = mediaShortTitle
+        self.isDevRunning = isDevRunning
+    }
+}
+
+/// Shared observable UI state for the overlay panel and tab shell.
 @Observable
 @MainActor
 public final class PocketShellState {
@@ -78,6 +105,7 @@ public final class PocketShellState {
     public var isTextInputActive: Bool = false
     public var isPopoverOrMenuPresented: Bool = false
     public var isDraggingOverPanel: Bool = false
+    public var collapsedStatus: PocketCollapsedStatus = PocketCollapsedStatus()
     public var geometry: NotchDisplayGeometry
     @ObservationIgnored public var onTabChanged: ((PocketTab) -> Void)?
 

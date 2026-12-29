@@ -4,38 +4,67 @@ import SwiftUI
 /// Intentionally static at rest — zero looping animation or CPU-burning waveform timers (Spec §1.4).
 public struct PocketCollapsedView: View {
     public let geometry: NotchDisplayGeometry
+    public let status: PocketCollapsedStatus
     public let onTap: () -> Void
 
-    public init(geometry: NotchDisplayGeometry, onTap: @escaping () -> Void) {
+    public init(
+        geometry: NotchDisplayGeometry,
+        status: PocketCollapsedStatus = PocketCollapsedStatus(),
+        onTap: @escaping () -> Void
+    ) {
         self.geometry = geometry
+        self.status = status
         self.onTap = onTap
     }
 
     public var body: some View {
         Button(action: onTap) {
-            if geometry.isNotched {
-                notchedContent
-            } else {
-                floatingPillContent
+            ZStack(alignment: .bottom) {
+                if geometry.isNotched {
+                    notchedContent
+                } else {
+                    floatingPillContent
+                }
+
+                // Subtle static progress bar along bottom edge while Focus timer is active (Spec §2.8)
+                if let progress = status.focusProgress, progress > 0 {
+                    GeometryReader { proxy in
+                        let horizontalInset = geometry.isNotched
+                            ? DesignTokens.collapsedNotchShoulderRadius + 10
+                            : 14
+                        let trackWidth = max(0, proxy.size.width - horizontalInset * 2)
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.white.opacity(0.10))
+                                .frame(width: trackWidth, height: 2)
+                            Capsule()
+                                .fill(DesignTokens.focusAmber.opacity(0.92))
+                                .frame(width: trackWidth * min(1, max(0, progress)), height: 2)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 2)
+                    }
+                    .allowsHitTesting(false)
+                }
             }
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .accessibilityLabel("Macのポケット")
         .accessibilityHint(geometry.isNotched ? "クリックまたはカーソルを合わせるとノッチから展開します" : "クリックまたはカーソルを合わせると浮遊ピルから展開します")
-        .accessibilityValue("折りたたみ状態")
+        .accessibilityValue(status.focusRemainingText.map { "折りたたみ状態、集中残り \($0)" } ?? "折りたたみ状態")
     }
 
     private var notchedContent: some View {
         HStack(spacing: 0) {
-            // Left wing: amber focus status indicator (static idle dot in Stage 1).
+            // Left wing: amber focus dot + remaining time (or idle --:--)
             HStack(spacing: DesignTokens.s4) {
                 Circle()
-                    .fill(DesignTokens.focusAmber)
-                    .frame(width: 6, height: 6)
-                Text("--:--")
+                    .fill(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.focusAmber.opacity(0.65))
+                    .frame(width: 5.5, height: 5.5)
+                Text(status.focusRemainingText ?? "--:--")
                     .font(DesignTokens.timerCompactFont)
-                    .foregroundStyle(DesignTokens.primaryText.opacity(0.82))
+                    .foregroundStyle(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.primaryText.opacity(0.78))
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.trailing, DesignTokens.s8)
@@ -44,10 +73,17 @@ public struct PocketCollapsedView: View {
             Color.clear
                 .frame(width: geometry.notchWidth)
 
-            // Right wing: static minimal purple audio glyph.
-            StaticMiniWaveform()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, DesignTokens.s8)
+            // Right wing: dev activity dot (if running) + static minimal purple audio glyph
+            HStack(spacing: 5) {
+                StaticMiniWaveform(isActive: status.isMediaPlaying)
+                if status.isDevRunning {
+                    Circle()
+                        .fill(DesignTokens.devBlue)
+                        .frame(width: 5.5, height: 5.5)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, DesignTokens.s8)
         }
         .padding(.horizontal, DesignTokens.collapsedNotchShoulderRadius + DesignTokens.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -56,16 +92,24 @@ public struct PocketCollapsedView: View {
     private var floatingPillContent: some View {
         HStack(spacing: DesignTokens.s8) {
             Circle()
-                .fill(DesignTokens.focusAmber)
+                .fill(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.focusAmber.opacity(0.75))
                 .frame(width: 6, height: 6)
 
-            Text("ポケット")
-                .font(DesignTokens.captionFont)
-                .foregroundStyle(DesignTokens.primaryText.opacity(0.82))
+            Text(status.focusRemainingText ?? status.mediaShortTitle ?? "ポケット")
+                .font(status.focusRemainingText != nil ? DesignTokens.timerCompactFont : DesignTokens.captionFont)
+                .foregroundStyle(status.isFocusRunning ? DesignTokens.focusAmber : DesignTokens.primaryText.opacity(0.84))
+                .lineLimit(1)
+                .truncationMode(.tail)
 
             Spacer(minLength: DesignTokens.s4)
 
-            StaticMiniWaveform()
+            if status.isDevRunning {
+                Circle()
+                    .fill(DesignTokens.devBlue)
+                    .frame(width: 5.5, height: 5.5)
+            }
+
+            StaticMiniWaveform(isActive: status.isMediaPlaying)
         }
         .padding(.horizontal, DesignTokens.s12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -74,13 +118,16 @@ public struct PocketCollapsedView: View {
 
 /// Static 5-bar purple waveform emblem representing the Media module slot without idle CPU draw.
 private struct StaticMiniWaveform: View {
-    private let heights: [CGFloat] = [5, 11, 8, 13, 6]
+    let isActive: Bool
+    private let activeHeights: [CGFloat] = [5, 11, 8, 13, 6]
+    private let idleHeights: [CGFloat] = [4, 7, 5, 8, 4]
 
     var body: some View {
+        let heights = isActive ? activeHeights : idleHeights
         HStack(spacing: 2) {
             ForEach(Array(heights.enumerated()), id: \.offset) { _, h in
                 Capsule()
-                    .fill(DesignTokens.mediaPurple.opacity(0.86))
+                    .fill(DesignTokens.mediaPurple.opacity(isActive ? 0.94 : 0.56))
                     .frame(width: 2, height: h)
             }
         }

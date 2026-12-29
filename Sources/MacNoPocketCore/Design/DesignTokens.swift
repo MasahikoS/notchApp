@@ -27,7 +27,9 @@ public enum DesignTokens {
 
     /// Compact Dynamic Island body sizes below the notch bar (tab-adaptive).
     public static let compactExpandedBodySize = CGSize(width: 536, height: 162)
-    public static let mediumExpandedBodySize = CGSize(width: 536, height: 176)
+    public static let mediaExpandedBodySize = CGSize(width: 548, height: 186)
+    public static let focusExpandedBodySize = CGSize(width: 548, height: 196)
+    public static let devExpandedBodySize = CGSize(width: 548, height: 224)
     public static let toolsExpandedBodySize = CGSize(width: 548, height: 218)
 
     /// Default expanded content size (Pocket overview).
@@ -50,8 +52,12 @@ public enum DesignTokens {
             return compactExpandedBodySize
         case .tools:
             return toolsExpandedBodySize
-        case .media, .focus, .dev:
-            return mediumExpandedBodySize
+        case .media:
+            return mediaExpandedBodySize
+        case .focus:
+            return focusExpandedBodySize
+        case .dev:
+            return devExpandedBodySize
         }
     }
 

@@ -72,12 +72,15 @@ jobs:
                   print(f"#{i:02d} {img_name}: {sym} + {off}")
           PY
 
-      - name: Render UI preview PNGs (Stage 1 & 2)
+      - name: Run Live & System self-checks (Focus / Calendar / Socket / Media / Audio)
+        run: swift run -c release MacNoPocketLiveSystemCheck
+
+      - name: Render UI preview PNGs (Stage 1, 2 & 3)
         run: |
           swift run -c release MacNoPocketPreviewRenderer ./build/previews
           ls -lh ./build/previews/*.png
 
-      - name: Upload UI preview PNGs (Stage 1 & 2)
+      - name: Upload UI preview PNGs (Stage 1, 2 & 3)
         uses: actions/upload-artifact@v4
         with:
           name: ui-previews
@@ -167,6 +170,9 @@ jobs:
                   off = frame.get("symbolLocation", frame.get("imageOffset", ""))
                   print(f"#{i:02d} {img_name}: {sym} + {off}")
           PY
+
+      - name: Run Live & System self-checks (Focus / Calendar / Socket / Media / Audio)
+        run: swift run -c release MacNoPocketLiveSystemCheck
 
       - name: Build and verify .app bundle
         run: |

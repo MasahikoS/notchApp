@@ -1,13 +1,15 @@
 import AppKit
+import CoreAudio
 import CoreImage
 import Foundation
 import MacNoPocketCore
+import MacNoPocketLiveSystem
 import MacNoPocketProductivity
 import SwiftUI
 
-/// Headless offscreen renderer for Stage 1 & Stage 2 UI layout review on macOS CI runners.
+/// Headless offscreen renderer for Stage 1, Stage 2 & Stage 3 UI layout review on macOS CI runners.
 ///
-/// Renders the real `MacNoPocketCore` and `MacNoPocketProductivity` SwiftUI views.
+/// Renders the real `MacNoPocketCore`, `MacNoPocketProductivity`, and `MacNoPocketLiveSystem` SwiftUI views.
 /// Behind-window `NSGlassEffectView` WindowServer refraction cannot run headlessly,
 /// so translucent scenes pre-blur the desktop backdrop bitmap with CoreImage
 /// `CIGaussianBlur` and mask it to the exact silhouette, while scene 4 renders the
@@ -155,7 +157,10 @@ private enum PreviewRenderer {
             to: outputDir.appendingPathComponent("04_accessibility_reduce_transparency.png")
         )
 
-        // Scene 0: Real 14-inch MacBook Pro full-screen scale (1512x982 pt) showing true footprint
+        // Synthetic neon-dusk album cover PNG so MediaArtworkView + MediaPalette render true extracted album glow
+        let sampleAlbumArtPNG = try createSampleAlbumArtPNG()
+
+        // Scene 0: Real 14-inch MacBook Pro full-screen scale (1512x982 pt) showing true footprint with all 3 live Pocket cards
         let fullMacBookSize = CGSize(width: 1512, height: 982)
         let fullMacBookBackdrop = try renderBackdropPair(
             SimulatedDesktopBackdrop(
@@ -176,7 +181,7 @@ private enum PreviewRenderer {
         let fullStorage = LocalStorageManager(
             baseDirectory: fixturesRoot.appendingPathComponent("storage-full", isDirectory: true)
         )
-        let fullCoordinator = makeSampleCoordinator(
+        let fullProdCoordinator = makeSampleCoordinator(
             shellState: fullState,
             storage: fullStorage,
             proposalPDF: proposalPDF,
@@ -184,8 +189,13 @@ private enum PreviewRenderer {
             memoTXT: memoTXT,
             mockupPNG: mockupPNG
         )
-        let fullSlots = makeStage2Slots(
-            coordinator: fullCoordinator,
+        let fullLiveCoordinator = makeSampleLiveCoordinator(
+            shellState: fullState,
+            albumArtPNG: sampleAlbumArtPNG
+        )
+        let fullSlots = makeFullSlots(
+            productivity: fullProdCoordinator,
+            liveSystem: fullLiveCoordinator,
             shellState: fullState,
             increaseContrast: false
         )
@@ -200,7 +210,7 @@ private enum PreviewRenderer {
                 reduceTransparency: false,
                 increaseContrast: false,
                 slots: fullSlots,
-                customBadgeText: "14インチ MacBook Pro 実画面比率（1512×982 pt）上のコンパクト展開（本体 536×162 pt・ノッチ左右ウィング統合）"
+                customBadgeText: "14インチ MacBook Pro 実画面比率（1512×982 pt）上のコンパクト展開（一時置き場 + ミニ音楽 + 集中/AI 稼働中）"
             ),
             size: fullMacBookSize,
             scale: 1.0,
@@ -291,7 +301,95 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 11 preview PNGs rendered successfully.")
+        // Stage 3 Live & System scenes (11–16): Live Pocket, Crafted Media Player, Focus+Calendar, DevStatus, System, Voice
+        let stage3Scenes: [(filename: String, tab: PocketTab, devSubTab: DevSystemSubTab, badge: String)] = [
+            (
+                "11_stage3_pocket_live.png",
+                .pocket,
+                .devStatus,
+                "Stage 3: ポケット全3スロット稼働（一時置き場 + アルバム色グロー付きミニ音楽 + 集中 24:15 / AI 稼働）"
+            ),
+            (
+                "12_stage3_media_player.png",
+                .media,
+                .devStatus,
+                "Stage 3: 音楽タブ（アルバム色アンビエントグロー + レコード盤演出 + ライブEQ + 発光スクラバー + 出力切替）"
+            ),
+            (
+                "13_stage3_focus_calendar.png",
+                .focus,
+                .devStatus,
+                "Stage 3: 集中タブ（スリープ耐性ポモドーロリング 24:15 + EventKit 次の予定＆参加ボタン）"
+            ),
+            (
+                "14_stage3_dev_status.png",
+                .dev,
+                .devStatus,
+                "Stage 3: 開発 → AI / IDE（ローカル Unix Socket 受信表示・架空トークン/コスト捏造なし）"
+            ),
+            (
+                "15_stage3_system_audio.png",
+                .dev,
+                .system,
+                "Stage 3: 開発 → システム（IOKit バッテリー 84% + CoreAudio 出力切替 + HDMI 音量固定ガード + BT 制約明記）"
+            ),
+            (
+                "16_stage3_voice_translate.png",
+                .dev,
+                .voice,
+                "Stage 3: 開発 → 音声・翻訳（端末内完結 SFSpeechRecognizer + ローカル日英翻訳）"
+            )
+        ]
+
+        for (idx, scene) in stage3Scenes.enumerated() {
+            let sceneState = PocketShellState(geometry: notchedGeo)
+            sceneState.isExpanded = true
+            sceneState.selectedTab = scene.tab
+            sceneState.isPinned = false
+
+            let sceneStorage = LocalStorageManager(
+                baseDirectory: fixturesRoot.appendingPathComponent("storage-s3-\(idx)", isDirectory: true)
+            )
+            let prodCoordinator = makeSampleCoordinator(
+                shellState: sceneState,
+                storage: sceneStorage,
+                proposalPDF: proposalPDF,
+                screenshotPNG: screenshotPNG,
+                memoTXT: memoTXT,
+                mockupPNG: mockupPNG
+            )
+            let liveCoordinator = makeSampleLiveCoordinator(
+                shellState: sceneState,
+                albumArtPNG: sampleAlbumArtPNG
+            )
+            liveCoordinator.activeDevSubTab = scene.devSubTab
+
+            let slots = makeFullSlots(
+                productivity: prodCoordinator,
+                liveSystem: liveCoordinator,
+                shellState: sceneState,
+                increaseContrast: false
+            )
+
+            try renderPNG(
+                ExpandedNotchedPreview(
+                    canvasSize: expandedCanvasSize,
+                    sharpBackdrop: notchedBackdropPair.sharp,
+                    blurredBackdrop: notchedBackdropPair.blurred,
+                    smokeIntensity: smokeIntensity,
+                    selectedTab: scene.tab,
+                    isPinned: false,
+                    reduceTransparency: false,
+                    increaseContrast: false,
+                    slots: slots,
+                    customBadgeText: scene.badge
+                ),
+                size: expandedCanvasSize,
+                to: outputDir.appendingPathComponent(scene.filename)
+            )
+        }
+
+        print("All 17 preview PNGs rendered successfully.")
     }
 
     private static func makeNotchedGeometry(canvasSize: CGSize) -> NotchDisplayGeometry {
@@ -309,6 +407,208 @@ private enum PreviewRenderer {
             localizedName: "MacBook Pro"
         )
         return NotchGeometryProvider.computeGeometry(from: snapshot)
+    }
+
+    private static func createSampleAlbumArtPNG() throws -> Data {
+        let artView = ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.14, green: 0.08, blue: 0.34),
+                    Color(red: 0.56, green: 0.16, blue: 0.58),
+                    Color(red: 0.94, green: 0.34, blue: 0.52)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            // Glowing synthwave horizon sun
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.84, blue: 0.44),
+                            Color(red: 0.98, green: 0.36, blue: 0.56)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 96, height: 96)
+                .offset(y: -6)
+                .shadow(color: Color(red: 1.0, green: 0.45, blue: 0.65).opacity(0.75), radius: 18)
+
+            // Subtle horizon stripes
+            VStack(spacing: 5) {
+                Spacer()
+                ForEach(0..<4, id: \.self) { idx in
+                    Rectangle()
+                        .fill(Color(red: 0.12, green: 0.06, blue: 0.28).opacity(0.68))
+                        .frame(height: CGFloat(2 + idx))
+                }
+            }
+            .padding(.bottom, 34)
+
+            // Dark silhouette skyline base
+            VStack {
+                Spacer()
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.08, green: 0.06, blue: 0.20).opacity(0.88),
+                        Color(red: 0.16, green: 0.10, blue: 0.36).opacity(0.95)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 54)
+            }
+
+            // Crisp ambient highlights
+            Circle()
+                .strokeBorder(Color.cyan.opacity(0.45), lineWidth: 1.2)
+                .frame(width: 146, height: 146)
+                .offset(x: -44, y: -48)
+        }
+        .frame(width: 200, height: 200)
+
+        let rep = try renderBitmap(artView, size: CGSize(width: 200, height: 200), scale: 1.0)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "MacNoPocketPreviewRenderer", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "Failed to encode sample album artwork PNG"
+            ])
+        }
+        return png
+    }
+
+    private static func makeSampleLiveCoordinator(
+        shellState: PocketShellState,
+        albumArtPNG: Data
+    ) -> LiveSystemCoordinator {
+        let live = LiveSystemCoordinator(
+            shellState: shellState,
+            haptics: HapticsService(isEnabled: false),
+            autoStartDevSocket: false
+        )
+
+        let sampleDevices: [AudioOutputDeviceInfo] = [
+            AudioOutputDeviceInfo(
+                id: 101,
+                name: "AirPods Pro",
+                transportType: kAudioDeviceTransportTypeBluetooth,
+                isDefault: true,
+                volume: 0.68,
+                isVolumeSettable: true,
+                isMuted: false
+            ),
+            AudioOutputDeviceInfo(
+                id: 102,
+                name: "MacBook Pro スピーカー",
+                transportType: kAudioDeviceTransportTypeBuiltIn,
+                isDefault: false,
+                volume: 0.52,
+                isVolumeSettable: true,
+                isMuted: false
+            ),
+            AudioOutputDeviceInfo(
+                id: 103,
+                name: "External Monitor (HDMI)",
+                transportType: kAudioDeviceTransportTypeHDMI,
+                isDefault: false,
+                volume: nil,
+                isVolumeSettable: false,
+                isMuted: false
+            )
+        ]
+
+        // Media: rich active track with album cover artwork
+        live.media.loadPreviewState(
+            track: MediaTrackSnapshot(
+                source: .appleMusic,
+                title: "Midnight City",
+                artist: "M83",
+                album: "Hurry Up, We're Dreaming",
+                duration: 243,
+                position: 84,
+                isPlaying: true,
+                artworkPNGData: albumArtPNG,
+                sampledAt: Date()
+            ),
+            outputDevices: sampleDevices
+        )
+
+        // Focus: active 24:15 session echoing spec artwork
+        live.focus.loadPreviewState(
+            phase: .work,
+            remaining: 24 * 60 + 15,
+            completedSessions: 2,
+            isRunning: true
+        )
+
+        // Calendar: 2 upcoming events, first with Zoom join link
+        let now = Date()
+        live.calendar.loadPreviewEvents([
+            UpcomingCalendarEvent(
+                id: "evt-1",
+                title: "デザインレビュー（Liquid Glass UI）",
+                startDate: now.addingTimeInterval(15 * 60),
+                endDate: now.addingTimeInterval(60 * 60),
+                isAllDay: false,
+                calendarName: "仕事",
+                location: "Zoom",
+                meetingURL: URL(string: "https://zoom.us/j/1234567890")
+            ),
+            UpcomingCalendarEvent(
+                id: "evt-2",
+                title: "Swift 6.3 ビルド確認 MTG",
+                startDate: now.addingTimeInterval(135 * 60),
+                endDate: now.addingTimeInterval(180 * 60),
+                isAllDay: false,
+                calendarName: "開発",
+                location: "Google Meet",
+                meetingURL: URL(string: "https://meet.google.com/abc-defg-hij")
+            )
+        ])
+
+        // DevStatus: previous completed + current running (strictly explicit fields, zero fabricated tokens/costs)
+        live.devStatus.ingest(
+            DevStatusEvent(
+                state: .completed,
+                source: "Xcode CLI",
+                title: "MacNoPocketCoreCheck",
+                message: "全12テスト項目 PASS",
+                progress: 100,
+                updatedAt: now.addingTimeInterval(-180)
+            )
+        )
+        live.devStatus.ingest(
+            DevStatusEvent(
+                state: .running,
+                source: "Claude Code",
+                title: "Stage 3 リリースビルド検証",
+                message: "MacNoPocketLiveSystemCheck 実行中",
+                progress: 68,
+                updatedAt: now
+            )
+        )
+
+        // SystemStatus: 84% battery + 3 sample CoreAudio devices
+        live.systemStatus.loadPreviewState(
+            battery: SystemBatteryInfo(
+                hasBattery: true,
+                percentage: 84,
+                isCharging: false,
+                isPluggedIn: false,
+                timeRemainingMinutes: 315
+            ),
+            devices: sampleDevices
+        )
+
+        // Voice: sample on-device transcript + local translation
+        live.voice.language = .japanese
+        live.voice.transcript = "明日の午前10時から Liquid Glass のデザインレビューを開始します。"
+        live.voice.translatedText = "The Liquid Glass design review will start at 10:00 AM tomorrow."
+        live.voice.permissionState = .ready
+
+        return live
     }
 
     private static func makeSampleCoordinator(
@@ -417,6 +717,91 @@ private enum PreviewRenderer {
                 AnyView(
                     ToolsTabView(
                         coordinator: coordinator,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast
+                    )
+                )
+            }
+        )
+    }
+
+    private static func makeFullSlots(
+        productivity: ProductivityCoordinator,
+        liveSystem: LiveSystemCoordinator,
+        shellState: PocketShellState,
+        increaseContrast: Bool
+    ) -> PocketModuleSlots {
+        PocketModuleSlots(
+            pocketShelfCard: {
+                AnyView(
+                    ShelfCardView(
+                        store: productivity.shelf,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast,
+                        onSendToOCR: { _ in },
+                        onSendToImageConverter: { _ in },
+                        onSendToPDFMerger: { _ in },
+                        onDropFeedback: {}
+                    )
+                )
+            },
+            pocketMediaCard: {
+                AnyView(
+                    PocketMediaCardView(
+                        store: liveSystem.media,
+                        increaseContrast: increaseContrast,
+                        reduceMotion: true,
+                        onOpenMediaTab: {},
+                        onFeedback: {}
+                    )
+                )
+            },
+            pocketFocusDevCard: {
+                AnyView(
+                    PocketFocusDevCardView(
+                        focusStore: liveSystem.focus,
+                        devStore: liveSystem.devStatus,
+                        increaseContrast: increaseContrast,
+                        onOpenFocusTab: {},
+                        onOpenDevTab: {},
+                        onFeedback: {}
+                    )
+                )
+            },
+            toolsTab: {
+                AnyView(
+                    ToolsTabView(
+                        coordinator: productivity,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast
+                    )
+                )
+            },
+            mediaTab: {
+                AnyView(
+                    MediaModuleView(
+                        store: liveSystem.media,
+                        shellState: shellState,
+                        increaseContrast: increaseContrast,
+                        reduceMotion: true,
+                        onFeedback: {}
+                    )
+                )
+            },
+            focusTab: {
+                AnyView(
+                    FocusTabView(
+                        focusStore: liveSystem.focus,
+                        calendarStore: liveSystem.calendar,
+                        increaseContrast: increaseContrast,
+                        onFeedback: {}
+                    )
+                )
+            },
+            devTab: {
+                AnyView(
+                    DevSystemTabView(
+                        coordinator: liveSystem,
                         shellState: shellState,
                         increaseContrast: increaseContrast
                     )
@@ -657,6 +1042,17 @@ private struct RestingComparisonPreview: View {
         .background(Color(red: 0.10, green: 0.11, blue: 0.14))
     }
 
+    private var liveSampleStatus: PocketCollapsedStatus {
+        PocketCollapsedStatus(
+            focusRemainingText: "24:15",
+            focusProgress: 0.35,
+            isFocusRunning: true,
+            isMediaPlaying: true,
+            mediaShortTitle: "Midnight City",
+            isDevRunning: true
+        )
+    }
+
     private var notchedCard: some View {
         let notchWidth: CGFloat = 176
         let notchHeight: CGFloat = 32
@@ -683,7 +1079,7 @@ private struct RestingComparisonPreview: View {
         )
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ノッチあり（MacBook 内蔵ディスプレイ）")
+            Text("ノッチあり（MacBook 内蔵ディスプレイ・集中 24:15 / 音楽 / AI 稼働中）")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.90))
 
@@ -702,7 +1098,7 @@ private struct RestingComparisonPreview: View {
                     increaseContrast: false
                 )
 
-                PocketCollapsedView(geometry: geo, onTap: {})
+                PocketCollapsedView(geometry: geo, status: liveSampleStatus, onTap: {})
                     .frame(width: panelSize.width, height: panelSize.height)
 
                 SimulatedHardwareNotchCutout(width: notchWidth, height: notchHeight)
@@ -742,7 +1138,7 @@ private struct RestingComparisonPreview: View {
         )
 
         return VStack(alignment: .leading, spacing: 8) {
-            Text("ノッチなし（外部ディスプレイ・メニューバー下 8pt 浮遊ピル）")
+            Text("ノッチなし（外部ディスプレイ・メニューバー下 8pt 浮遊ピル・集中進捗バー付き）")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.90))
 
@@ -761,7 +1157,7 @@ private struct RestingComparisonPreview: View {
                     increaseContrast: false
                 )
 
-                PocketCollapsedView(geometry: geo, onTap: {})
+                PocketCollapsedView(geometry: geo, status: liveSampleStatus, onTap: {})
                     .frame(width: panelSize.width, height: panelSize.height)
                     .padding(.top, topOffset)
             }

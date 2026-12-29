@@ -1,10 +1,11 @@
 import AppKit
 import MacNoPocketCore
+import MacNoPocketLiveSystem
 import MacNoPocketProductivity
 import SwiftUI
 
-/// Bootstraps Core and Productivity services without requesting permissions,
-/// polling the clipboard, or making any network calls on launch.
+/// Bootstraps Core, Productivity, and Live & System services without requesting permissions,
+/// polling the clipboard/media, or making any network calls on launch.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferences: CorePreferences!
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var haptics: HapticsService!
     private var shellState: PocketShellState!
     private var productivity: ProductivityCoordinator!
+    private var liveSystem: LiveSystemCoordinator!
     private var overlayController: OverlayPanelController!
     private var settingsController: SettingsWindowController!
     private var statusBarController: StatusBarController!
@@ -23,32 +25,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let geoProvider = NotchGeometryProvider(selectionMode: prefs.displaySelectionMode)
         let hapticService = HapticsService(isEnabled: prefs.isHapticsEnabled)
         let state = PocketShellState(geometry: geoProvider.currentGeometry)
-        let coordinator = ProductivityCoordinator(shellState: state, haptics: hapticService)
+        let prodCoordinator = ProductivityCoordinator(shellState: state, haptics: hapticService)
+        let liveCoordinator = LiveSystemCoordinator(shellState: state, haptics: hapticService)
 
         let slots = PocketModuleSlots(
-            pocketShelfCard: { [weak coordinator, weak state, weak access] in
-                guard let coordinator, let state, let access else {
+            pocketShelfCard: { [weak prodCoordinator, weak state, weak access] in
+                guard let prodCoordinator, let state, let access else {
                     return AnyView(EmptyView())
                 }
                 return AnyView(
                     ShelfCardView(
-                        store: coordinator.shelf,
+                        store: prodCoordinator.shelf,
                         shellState: state,
                         increaseContrast: access.increaseContrast,
-                        onSendToOCR: { coordinator.sendToOCR(url: $0) },
-                        onSendToImageConverter: { coordinator.sendToImageConverter(url: $0) },
-                        onSendToPDFMerger: { coordinator.sendToPDFMerger(url: $0) },
-                        onDropFeedback: { coordinator.triggerDropFeedback() }
+                        onSendToOCR: { prodCoordinator.sendToOCR(url: $0) },
+                        onSendToImageConverter: { prodCoordinator.sendToImageConverter(url: $0) },
+                        onSendToPDFMerger: { prodCoordinator.sendToPDFMerger(url: $0) },
+                        onDropFeedback: { prodCoordinator.triggerDropFeedback() }
                     )
                 )
             },
-            toolsTab: { [weak coordinator, weak state, weak access] in
-                guard let coordinator, let state, let access else {
+            pocketMediaCard: { [weak liveCoordinator, weak access] in
+                guard let liveCoordinator, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    PocketMediaCardView(
+                        store: liveCoordinator.media,
+                        increaseContrast: access.increaseContrast,
+                        reduceMotion: access.reduceMotion,
+                        onOpenMediaTab: { liveCoordinator.openTab(.media) },
+                        onFeedback: { liveCoordinator.triggerFeedback() }
+                    )
+                )
+            },
+            pocketFocusDevCard: { [weak liveCoordinator, weak access] in
+                guard let liveCoordinator, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    PocketFocusDevCardView(
+                        focusStore: liveCoordinator.focus,
+                        devStore: liveCoordinator.devStatus,
+                        increaseContrast: access.increaseContrast,
+                        onOpenFocusTab: { liveCoordinator.openTab(.focus) },
+                        onOpenDevTab: { liveCoordinator.openTab(.dev) },
+                        onFeedback: { liveCoordinator.triggerFeedback() }
+                    )
+                )
+            },
+            toolsTab: { [weak prodCoordinator, weak state, weak access] in
+                guard let prodCoordinator, let state, let access else {
                     return AnyView(EmptyView())
                 }
                 return AnyView(
                     ToolsTabView(
-                        coordinator: coordinator,
+                        coordinator: prodCoordinator,
+                        shellState: state,
+                        increaseContrast: access.increaseContrast
+                    )
+                )
+            },
+            mediaTab: { [weak liveCoordinator, weak state, weak access] in
+                guard let liveCoordinator, let state, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    MediaModuleView(
+                        store: liveCoordinator.media,
+                        shellState: state,
+                        increaseContrast: access.increaseContrast,
+                        reduceMotion: access.reduceMotion,
+                        onFeedback: { liveCoordinator.triggerFeedback() }
+                    )
+                )
+            },
+            focusTab: { [weak liveCoordinator, weak access] in
+                guard let liveCoordinator, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    FocusTabView(
+                        focusStore: liveCoordinator.focus,
+                        calendarStore: liveCoordinator.calendar,
+                        increaseContrast: access.increaseContrast,
+                        onFeedback: { liveCoordinator.triggerFeedback() }
+                    )
+                )
+            },
+            devTab: { [weak liveCoordinator, weak state, weak access] in
+                guard let liveCoordinator, let state, let access else {
+                    return AnyView(EmptyView())
+                }
+                return AnyView(
+                    DevSystemTabView(
+                        coordinator: liveCoordinator,
                         shellState: state,
                         increaseContrast: access.increaseContrast
                     )
@@ -62,7 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             geometryProvider: geoProvider,
             haptics: hapticService,
             accessibility: access,
-            clipboardStore: coordinator.clipboard
+            clipboardStore: prodCoordinator.clipboard,
+            focusStore: liveCoordinator.focus,
+            calendarStore: liveCoordinator.calendar,
+            devStatusStore: liveCoordinator.devStatus
         )
 
         let overlay = OverlayPanelController(
@@ -76,8 +150,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings?.showWindow()
             }
         )
-        overlay.onFilesDropped = { [weak coordinator] urls in
-            coordinator?.handleDroppedFiles(urls)
+        overlay.onFilesDropped = { [weak prodCoordinator] urls in
+            prodCoordinator?.handleDroppedFiles(urls)
+        }
+        overlay.onExpandedChanged = { [weak liveCoordinator] expanded in
+            liveCoordinator?.setOverlayExpanded(expanded)
         }
 
         let statusBar = StatusBarController(
@@ -100,7 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.geometryProvider = geoProvider
         self.haptics = hapticService
         self.shellState = state
-        self.productivity = coordinator
+        self.productivity = prodCoordinator
+        self.liveSystem = liveCoordinator
         self.overlayController = overlay
         self.settingsController = settings
         self.statusBarController = statusBar
@@ -109,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        liveSystem?.shutdown()
         overlayController?.collapse(reason: .sleep, force: true)
     }
 

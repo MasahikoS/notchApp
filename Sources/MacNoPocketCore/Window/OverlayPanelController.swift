@@ -153,6 +153,7 @@ public final class OverlayPanelController {
     public let accessibility: AccessibilityMonitor
     public var onOpenSettings: (() -> Void)?
     public var onFilesDropped: (([URL]) -> Void)?
+    public var onExpandedChanged: ((Bool) -> Void)?
 
     private let containerView: InteractiveTrackingContainerView
     private let hostingView: NSHostingView<PocketRootView>
@@ -308,6 +309,7 @@ public final class OverlayPanelController {
         withAnimation(DesignTokens.openAnimation(reduceMotion: accessibility.reduceMotion)) {
             shellState.isExpanded = true
         }
+        onExpandedChanged?(true)
 
         installExpandedMonitors()
     }
@@ -329,6 +331,7 @@ public final class OverlayPanelController {
         withAnimation(DesignTokens.closeAnimation(reduceMotion: accessibility.reduceMotion)) {
             shellState.isExpanded = false
         }
+        onExpandedChanged?(false)
 
         panelShrinkTask?.cancel()
         let reduceMotion = accessibility.reduceMotion

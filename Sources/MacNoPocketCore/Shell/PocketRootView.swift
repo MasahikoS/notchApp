@@ -95,6 +95,7 @@ public struct PocketRootView: View {
                 } else {
                     PocketCollapsedView(
                         geometry: geo,
+                        status: state.collapsedStatus,
                         onTap: { actions.onToggleExpand() }
                     )
                     .transition(.opacity)

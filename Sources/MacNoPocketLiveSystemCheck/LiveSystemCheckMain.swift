@@ -1,0 +1,245 @@
+import Darwin
+import Foundation
+import MacNoPocketCore
+import MacNoPocketLiveSystem
+
+@main
+enum LiveSystemCheckMain {
+    nonisolated private static func log(_ message: String) {
+        print(message)
+        fflush(stdout)
+    }
+
+    static func main() async {
+        let code = await runChecks()
+        exit(code)
+    }
+
+    private static func runChecks() async -> Int32 {
+        log("=== MacNoPocketLiveSystemCheck ===")
+        var failures: [String] = []
+
+        func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
+            if !condition() {
+                failures.append(message)
+                log("FAIL: \(message)")
+            } else {
+                log("PASS: \(message)")
+            }
+        }
+
+        // 1. FocusStore Date-difference sleep immunity check
+        log("STEP 1: FocusStore Date-difference check")
+        let focusResult: [String] = await MainActor.run {
+            var localFail: [String] = []
+            func expectLocal(_ cond: @autoclosure () -> Bool, _ msg: String) {
+                if !cond() {
+                    localFail.append(msg)
+                    log("FAIL: \(msg)")
+                } else {
+                    log("PASS: \(msg)")
+                }
+            }
+
+            var fakeNow = Date(timeIntervalSince1970: 1_760_000_000)
+            let ephemeralDefaults = UserDefaults(suiteName: "MacNoPocketLiveSystemCheck.\(UUID().uuidString)") ?? .standard
+            let haptics = HapticsService(isEnabled: false)
+            let focus = FocusStore(haptics: haptics, defaults: ephemeralDefaults, clock: { fakeNow })
+            focus.settings.soundEnabled = false
+
+            expectLocal(focus.phase == .work && focus.runState == .idle, "FocusStore initializes in idle work phase")
+            expectLocal(focus.formattedRemaining == "25:00", "FocusStore default work duration is 25:00")
+
+            focus.startOrResume()
+            // Simulate a 10-minute system sleep jump without firing intermediate timers
+            fakeNow = fakeNow.addingTimeInterval(600)
+            focus.syncRemainingFromClock()
+            expectLocal(focus.formattedRemaining == "15:00", "FocusStore remains accurate after 10m sleep jump (got \(focus.formattedRemaining))")
+
+            focus.pause()
+            fakeNow = fakeNow.addingTimeInterval(300)
+            focus.syncRemainingFromClock()
+            expectLocal(focus.formattedRemaining == "15:00", "Paused FocusStore does not advance while paused")
+
+            focus.startOrResume()
+            // Advance past end of work session -> must complete and transition to shortBreak
+            fakeNow = fakeNow.addingTimeInterval(905)
+            focus.syncRemainingFromClock()
+            expectLocal(focus.phase == .shortBreak && focus.completedWorkSessions == 1, "FocusStore transitions to shortBreak after work completion (phase=\(focus.phase), count=\(focus.completedWorkSessions))")
+            expectLocal(focus.runState == .idle, "FocusStore returns to idle after completing phase")
+            return localFail
+        }
+        failures.append(contentsOf: focusResult)
+
+        // 2. CalendarMeetingLinkExtractor checks
+        log("STEP 2: CalendarMeetingLinkExtractor")
+        let zoomURL = CalendarMeetingLinkExtractor.extractMeetingURL(
+            eventURL: nil,
+            location: "Online",
+            notes: "Join here: https://us06web.zoom.us/j/12345678901?pwd=abc"
+        )
+        expect(zoomURL?.host?.contains("zoom.us") == true, "Extracts Zoom URL from notes (got \(zoomURL?.absoluteString ?? "nil"))")
+
+        let meetURL = CalendarMeetingLinkExtractor.extractMeetingURL(
+            eventURL: nil,
+            location: "https://meet.google.com/abc-defg-hij",
+            notes: nil
+        )
+        expect(meetURL?.host == "meet.google.com", "Extracts Google Meet URL from location")
+
+        let nonMeeting = CalendarMeetingLinkExtractor.extractMeetingURL(
+            eventURL: nil,
+            location: "会議室 A",
+            notes: "資料はローカルフォルダ参照"
+        )
+        expect(nonMeeting == nil, "Returns nil when no meeting link is present")
+
+        // 3. DevStatusParser validation (64KB cap, UTF-8, invalid JSON, valid payload)
+        log("STEP 3: DevStatusParser & Unix Domain Socket")
+        let validJSON = Data(#"{"state":"running","source":"Claude Code","title":"Build","message":"Compiling","progress":68}"#.utf8)
+        do {
+            let parsed = try DevStatusParser.parse(validJSON)
+            expect(parsed.state == .running && parsed.source == "Claude Code" && parsed.progress == 68, "DevStatusParser parses valid JSON payload accurately")
+        } catch {
+            expect(false, "DevStatusParser failed on valid payload: \(error)")
+        }
+
+        let oversized = Data(repeating: 0x20, count: DevStatusParser.maxPayloadBytes + 1)
+        do {
+            _ = try DevStatusParser.parse(oversized)
+            expect(false, "DevStatusParser must reject >64KB payload")
+        } catch DevStatusParseError.payloadTooLarge {
+            expect(true, "DevStatusParser rejects >64KB payload safely")
+        } catch {
+            expect(false, "Unexpected error on oversized payload: \(error)")
+        }
+
+        let badUTF8 = Data([0xFF, 0xFE, 0xFD])
+        do {
+            _ = try DevStatusParser.parse(badUTF8)
+            expect(false, "DevStatusParser must reject invalid UTF-8")
+        } catch DevStatusParseError.invalidUTF8 {
+            expect(true, "DevStatusParser rejects invalid UTF-8 safely")
+        } catch {
+            expect(false, "Unexpected error on bad UTF-8: \(error)")
+        }
+
+        let malformedJSON = Data("{not json".utf8)
+        do {
+            _ = try DevStatusParser.parse(malformedJSON)
+            expect(false, "DevStatusParser must reject malformed JSON")
+        } catch DevStatusParseError.invalidJSON {
+            expect(true, "DevStatusParser rejects malformed JSON safely")
+        } catch {
+            expect(false, "Unexpected error on malformed JSON: \(error)")
+        }
+
+        // 3b. Real Unix Domain Socket round-trip + 0700/0600 permissions
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mnp-sock-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let devStore = await MainActor.run {
+            DevStatusStore(baseDirectory: tempDir, autoStartServer: true)
+        }
+        let isListening = await MainActor.run { devStore.isListening }
+        let sockPath = await MainActor.run { devStore.socketPath }
+        expect(isListening, "DevStatusStore started Unix Domain Socket listener")
+
+        if let dirAttrs = try? FileManager.default.attributesOfItem(atPath: tempDir.path),
+           let dirPerms = (dirAttrs[.posixPermissions] as? NSNumber)?.intValue {
+            expect(dirPerms == 0o700, "DevStatus socket parent dir has 0700 permissions (got \(String(dirPerms, radix: 8)))")
+        } else {
+            expect(false, "Could not inspect DevStatus parent dir permissions")
+        }
+
+        if let sockAttrs = try? FileManager.default.attributesOfItem(atPath: sockPath),
+           let sockPerms = (sockAttrs[.posixPermissions] as? NSNumber)?.intValue {
+            expect(sockPerms == 0o600, "DevStatus socket file has 0600 permissions (got \(String(sockPerms, radix: 8)))")
+        } else {
+            expect(false, "Could not inspect DevStatus socket permissions")
+        }
+
+        let sendOK = sendToUnixSocket(
+            path: sockPath,
+            payload: Data(#"{"state":"completed","source":"Xcode","title":"Release","progress":100}"#.utf8)
+        )
+        expect(sendOK, "Sent JSON payload over AF_UNIX stream socket")
+
+        // Also send invalid JSON to confirm server survives and preserves last valid event
+        _ = sendToUnixSocket(path: sockPath, payload: Data("{corrupted".utf8))
+        try? await Task.sleep(nanoseconds: 250_000_000)
+
+        let receivedEvent = await MainActor.run { devStore.currentEvent }
+        expect(
+            receivedEvent?.state == .completed && receivedEvent?.source == "Xcode" && receivedEvent?.progress == 100,
+            "DevStatusStore received valid socket event and ignored corrupted JSON (got \(String(describing: receivedEvent)))"
+        )
+        await MainActor.run { devStore.stopListening() }
+
+        // 4. Media models & palette determinism
+        log("STEP 4: Media models & palette")
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+        let sampleTrack = MediaTrackSnapshot(
+            source: .appleMusic,
+            title: "Midnight City",
+            artist: "M83",
+            album: "Hurry Up, We're Dreaming",
+            duration: 243,
+            position: 60,
+            isPlaying: true,
+            sampledAt: baseDate
+        )
+        let est = sampleTrack.estimatedPosition(at: baseDate.addingTimeInterval(24))
+        expect(abs(est - 84) < 0.01, "MediaTrackSnapshot interpolates position while playing (got \(est))")
+        expect(MediaTrackSnapshot.formatTimestamp(84) == "1:24", "MediaTrackSnapshot formats 84s as 1:24")
+        let p1 = MediaPalette.forTrack(sampleTrack)
+        let p2 = MediaPalette.forTrack(sampleTrack)
+        expect(p1 == p2, "MediaPalette is deterministic for identical track metadata")
+
+        // 5. System IOKit power & CoreAudio output inspection (must run safely on headless runners)
+        log("STEP 5: SystemPowerService & SystemAudioService")
+        let battery = SystemPowerService.currentBatteryInfo()
+        log("INFO: SystemPowerService battery = \(battery.statusDescription)")
+        expect(!battery.statusDescription.isEmpty, "SystemPowerService returns valid description")
+
+        let outputs = SystemAudioService.outputDevices()
+        log("INFO: SystemAudioService output devices count = \(outputs.count)")
+        expect(outputs.count >= 0, "SystemAudioService enumerates CoreAudio outputs safely without crashing")
+
+        if failures.isEmpty {
+            log("All MacNoPocketLiveSystemCheck assertions passed.")
+            return 0
+        } else {
+            log("MacNoPocketLiveSystemCheck failed with \(failures.count) error(s).")
+            return 1
+        }
+    }
+
+    nonisolated private static func sendToUnixSocket(path: String, payload: Data) -> Bool {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { Darwin.close(fd) }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = Array(path.utf8CString)
+        guard pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return false }
+        withUnsafeMutableBytes(of: &addr.sun_path) { rawBuf in
+            rawBuf.copyBytes(from: pathBytes.map { UInt8(bitPattern: $0) })
+        }
+
+        let connected = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                Darwin.connect(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else { return false }
+
+        return payload.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return false }
+            let written = Darwin.write(fd, base, payload.count)
+            return written == payload.count
+        }
+    }
+}

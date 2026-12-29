@@ -16,6 +16,10 @@ let package = Package(
             name: "MacNoPocketProductivity",
             targets: ["MacNoPocketProductivity"]
         ),
+        .library(
+            name: "MacNoPocketLiveSystem",
+            targets: ["MacNoPocketLiveSystem"]
+        ),
         .executable(
             name: "MacNoPocket",
             targets: ["MacNoPocket"]
@@ -50,9 +54,24 @@ let package = Package(
                 .linkedFramework("CoreGraphics")
             ]
         ),
+        .target(
+            name: "MacNoPocketLiveSystem",
+            dependencies: ["MacNoPocketCore"],
+            path: "Sources/MacNoPocketLiveSystem",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("EventKit"),
+                .linkedFramework("Speech"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("IOKit")
+            ]
+        ),
         .executableTarget(
             name: "MacNoPocket",
-            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity"],
+            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity", "MacNoPocketLiveSystem"],
             path: "Sources/MacNoPocket",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -79,8 +98,18 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "MacNoPocketLiveSystemCheck",
+            dependencies: ["MacNoPocketCore", "MacNoPocketLiveSystem"],
+            path: "Sources/MacNoPocketLiveSystemCheck",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("IOKit")
+            ]
+        ),
+        .executableTarget(
             name: "MacNoPocketPreviewRenderer",
-            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity"],
+            dependencies: ["MacNoPocketCore", "MacNoPocketProductivity", "MacNoPocketLiveSystem"],
             path: "Sources/MacNoPocketPreviewRenderer",
             linkerSettings: [
                 .linkedFramework("AppKit"),
