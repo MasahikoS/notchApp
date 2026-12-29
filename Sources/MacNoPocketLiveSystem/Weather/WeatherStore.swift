@@ -65,7 +65,7 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
 
     public var formattedHighLow: String? {
         guard let highCelsius, let lowCelsius else { return nil }
-        return "最高 \(Int(highCelsius.rounded()))° / 最低 \(Int(lowCelsius.rounded()))°"
+        return "↑\(Int(highCelsius.rounded()))° ↓\(Int(lowCelsius.rounded()))°"
     }
 
     public var formattedUpdateTime: String {
