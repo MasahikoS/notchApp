@@ -530,7 +530,7 @@ public struct ClipboardModuleView: View {
         }
         .padding(DesignTokens.s8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(red: 0.06, green: 0.06, blue: 0.08).opacity(0.98))
+        .background(Color(red: 0.06, green: 0.06, blue: 0.08))
     }
 
     private func previewMetadataText(for entry: ClipboardEntry) -> String? {
