@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var liveSystem: LiveSystemCoordinator!
     private var overlayController: OverlayPanelController!
     private var settingsController: SettingsWindowController!
+    private var cacheWatchDetailController: CacheWatchDetailWindowController!
     private var statusBarController: StatusBarController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -34,9 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let prodCoordinator = ProductivityCoordinator(shellState: state, haptics: hapticService)
         let liveCoordinator = LiveSystemCoordinator(shellState: state, haptics: hapticService)
+        let cacheDetail = CacheWatchDetailWindowController(cacheWatchStore: liveCoordinator.cacheWatch)
 
         let slots = PocketModuleSlots(
-            contentForTab: { [weak prodCoordinator, weak liveCoordinator, weak state, weak access] tab in
+            contentForTab: { [weak prodCoordinator, weak liveCoordinator, weak state, weak access, weak cacheDetail] tab in
                 guard let prodCoordinator, let liveCoordinator, let state, let access else {
                     return AnyView(EmptyView())
                 }
@@ -46,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     liveSystem: liveCoordinator,
                     shellState: state,
                     increaseContrast: access.increaseContrast,
-                    reduceMotion: access.reduceMotion
+                    reduceMotion: access.reduceMotion,
+                    onOpenCacheWatchDetail: { [weak cacheDetail] initialTab in
+                        cacheDetail?.showWindow(initialTab: initialTab)
+                    }
                 )
             }
         )
@@ -62,7 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             focusStore: liveCoordinator.focus,
             calendarStore: liveCoordinator.calendar,
             devStatusStore: liveCoordinator.devStatus,
-            weatherStore: liveCoordinator.weather
+            weatherStore: liveCoordinator.weather,
+            cacheWatchStore: liveCoordinator.cacheWatch,
+            onOpenCacheWatchDetail: { [weak cacheDetail] initialTab in
+                cacheDetail?.showWindow(initialTab: initialTab)
+            }
         )
 
         let overlay = OverlayPanelController(
@@ -110,10 +119,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onOpenSettings: { [weak settings] in
                 settings?.showWindow()
             },
+            onOpenCacheWatchDetail: { [weak cacheDetail] in
+                cacheDetail?.showWindow(initialTab: .trend)
+            },
+            onScanCacheNow: { [weak liveCoordinator] in
+                Task { await liveCoordinator?.cacheWatch.scanNow(force: true) }
+            },
             isPinnedProvider: { [weak state] in
                 state?.isPinned ?? false
             }
         )
+
+        let syncMenuBar: () -> Void = { [weak liveCoordinator, weak statusBar] in
+            guard let cw = liveCoordinator?.cacheWatch, let statusBar else { return }
+            statusBar.updateStorageDisplay(
+                mode: cw.settings.menuBarDisplayMode,
+                freeCompact: cw.volume.formattedFreeCompact,
+                freeSummary: cw.volume.formattedFreeSummary,
+                safeCleanableBytes: cw.safeCleanableBytes,
+                hasVolumeData: cw.volume.totalBytes > 0,
+                isBelowThreshold: cw.isBelowFreeSpaceThreshold,
+                isCritical: cw.isCriticallyLowFreeSpace
+            )
+        }
+
+        liveCoordinator.cacheWatch.onMenuBarDisplayChanged = syncMenuBar
+        liveCoordinator.cacheWatch.onNotificationTapped = { [weak prefs, weak overlay, weak cacheDetail] in
+            if prefs?.isTabEnabled(.cacheWatch) == true {
+                overlay?.setSelectedTab(.cacheWatch)
+                overlay?.expand(reason: .menu)
+            } else {
+                cacheDetail?.showWindow(initialTab: .trend)
+            }
+        }
+        syncMenuBar()
 
         self.preferences = prefs
         self.accessibility = access
@@ -125,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.liveSystem = liveCoordinator
         self.overlayController = overlay
         self.settingsController = settings
+        self.cacheWatchDetailController = cacheDetail
         self.statusBarController = statusBar
 
         overlay.show()
@@ -145,7 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         liveSystem: LiveSystemCoordinator,
         shellState: PocketShellState,
         increaseContrast: Bool,
-        reduceMotion: Bool
+        reduceMotion: Bool,
+        onOpenCacheWatchDetail: @escaping (CacheWatchDetailTab) -> Void
     ) -> AnyView {
         switch tab {
         case .shelf:
@@ -264,6 +305,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     store: liveSystem.weather,
                     shellState: shellState,
                     increaseContrast: increaseContrast,
+                    onFeedback: { liveSystem.triggerFeedback() }
+                )
+            )
+        case .cacheWatch:
+            return AnyView(
+                CacheWatchModuleView(
+                    store: liveSystem.cacheWatch,
+                    shellState: shellState,
+                    increaseContrast: increaseContrast,
+                    onOpenDetail: { onOpenCacheWatchDetail(.trend) },
+                    onOpenFDA: { onOpenCacheWatchDetail(.permissions) },
                     onFeedback: { liveSystem.triggerFeedback() }
                 )
             )

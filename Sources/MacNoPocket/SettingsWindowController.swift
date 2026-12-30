@@ -2,6 +2,7 @@ import AppKit
 import MacNoPocketCore
 import MacNoPocketLiveSystem
 import MacNoPocketProductivity
+import ServiceManagement
 import SwiftUI
 
 /// Independent standard NSWindow for Settings (never placed on full-screen Spaces per Spec §4).
@@ -18,6 +19,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let calendarStore: CalendarStore
     private let devStatusStore: DevStatusStore
     private let weatherStore: WeatherStore
+    private let cacheWatchStore: CacheWatchStore
+    private let onOpenCacheWatchDetail: (CacheWatchDetailTab) -> Void
 
     private var window: NSWindow?
 
@@ -32,7 +35,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         focusStore: FocusStore,
         calendarStore: CalendarStore,
         devStatusStore: DevStatusStore,
-        weatherStore: WeatherStore
+        weatherStore: WeatherStore,
+        cacheWatchStore: CacheWatchStore,
+        onOpenCacheWatchDetail: @escaping (CacheWatchDetailTab) -> Void
     ) {
         self.preferences = preferences
         self.shellState = shellState
@@ -45,6 +50,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.calendarStore = calendarStore
         self.devStatusStore = devStatusStore
         self.weatherStore = weatherStore
+        self.cacheWatchStore = cacheWatchStore
+        self.onOpenCacheWatchDetail = onOpenCacheWatchDetail
         super.init()
     }
 
@@ -66,12 +73,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             focusStore: focusStore,
             calendarStore: calendarStore,
             devStatusStore: devStatusStore,
-            weatherStore: weatherStore
+            weatherStore: weatherStore,
+            cacheWatchStore: cacheWatchStore,
+            onOpenCacheWatchDetail: onOpenCacheWatchDetail
         )
 
         let hosting = NSHostingView(rootView: contentView)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 580, height: 700),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -106,13 +115,22 @@ private struct CoreSettingsView: View {
     @Bindable var calendarStore: CalendarStore
     @Bindable var devStatusStore: DevStatusStore
     @Bindable var weatherStore: WeatherStore
+    @Bindable var cacheWatchStore: CacheWatchStore
+    let onOpenCacheWatchDetail: (CacheWatchDetailTab) -> Void
 
     @State private var newExcludedBundleID: String = ""
+    @State private var launchAtLoginEnabled: Bool = false
+    @State private var launchAtLoginMessage: String?
+
+    private let weekdayChoices: [(Int, String)] = [
+        (1, "日曜"), (2, "月曜"), (3, "火曜"), (4, "水曜"),
+        (5, "木曜"), (6, "金曜"), (7, "土曜")
+    ]
 
     var body: some View {
         Form {
             Section("使用する機能（表示するタブ）") {
-                Text("初期状態は「一時置き場・音楽・PDF 結合・画像変換・クリップボード履歴」の 5 タブです。その他の機能はいつでも ON にしてタブバーに追加でき、並び順も変更できます。")
+                Text("初期状態は「一時置き場・音楽・PDF 結合・画像変換・クリップボード履歴」の 5 タブです。キャッシュ見張り番などの機能はいつでも ON にしてタブバーに追加でき、並び順も変更できます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -161,6 +179,117 @@ private struct CoreSettingsView: View {
                         preferences.resetTabsToDefault()
                     }
                     .controlSize(.small)
+                }
+            }
+
+            Section("キャッシュ見張り番（ストレージ監視）") {
+                Toggle("ダイナミックアイランドのタブに表示", isOn: Binding(
+                    get: { preferences.isTabEnabled(.cacheWatch) },
+                    set: { preferences.setTab(.cacheWatch, enabled: $0) }
+                ))
+                .disabled(preferences.isTabEnabled(.cacheWatch) && preferences.enabledTabs.count <= 1)
+
+                Text("OFF の場合もメニューバー表示・詳細ウインドウからいつでも利用できます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("メニューバー表示", selection: $cacheWatchStore.settings.menuBarDisplayMode) {
+                    ForEach(CacheMenuBarDisplayMode.allCases) { mode in
+                        Text(mode.localizedTitle).tag(mode)
+                    }
+                }
+
+                Picker("スキャン頻度", selection: $cacheWatchStore.settings.scanFrequency) {
+                    ForEach(CacheScanFrequency.allCases) { freq in
+                        Text(freq.localizedTitle).tag(freq)
+                    }
+                }
+
+                Stepper(
+                    "空き容量しきい値: \(cacheWatchStore.settings.freeSpaceThresholdGB) GB",
+                    value: $cacheWatchStore.settings.freeSpaceThresholdGB,
+                    in: 20...500,
+                    step: 10
+                )
+                .font(.body.monospacedDigit())
+
+                Picker("直近更新の保護期間", selection: $cacheWatchStore.settings.recentExclusionDays) {
+                    Text("保護なし").tag(0)
+                    Text("3 日以内を除外").tag(3)
+                    Text("7 日以内を除外（推奨）").tag(7)
+                    Text("14 日以内を除外").tag(14)
+                    Text("30 日以内を除外").tag(30)
+                }
+
+                Toggle("週次まとめ通知を送る（初期 OFF）", isOn: $cacheWatchStore.settings.weeklyDigestEnabled)
+                    .onChange(of: cacheWatchStore.settings.weeklyDigestEnabled) { _, enabled in
+                        if enabled {
+                            Task { _ = await cacheWatchStore.requestNotificationAuthorization() }
+                        }
+                    }
+
+                if cacheWatchStore.settings.weeklyDigestEnabled {
+                    HStack {
+                        Picker("通知曜日", selection: $cacheWatchStore.settings.weeklyDigestWeekday) {
+                            ForEach(weekdayChoices, id: \.0) { day, label in
+                                Text(label).tag(day)
+                            }
+                        }
+                        Picker("通知時刻", selection: $cacheWatchStore.settings.weeklyDigestHour) {
+                            ForEach(0..<24, id: \.self) { hour in
+                                Text(String(format: "%02d:00", hour)).tag(hour)
+                            }
+                        }
+                    }
+                }
+
+                Toggle("空き容量がしきい値未満になったとき 1 回通知", isOn: $cacheWatchStore.settings.lowSpaceAlertEnabled)
+                    .onChange(of: cacheWatchStore.settings.lowSpaceAlertEnabled) { _, enabled in
+                        if enabled {
+                            Task { _ = await cacheWatchStore.requestNotificationAuthorization() }
+                        }
+                    }
+
+                LabeledContent("通知権限") {
+                    HStack(spacing: 8) {
+                        Text(cacheWatchStore.notificationAuthSummary)
+                            .foregroundStyle(.secondary)
+                        Button("許可を確認") {
+                            Task { _ = await cacheWatchStore.requestNotificationAuthorization() }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Toggle("ログイン時に自動起動（SMAppService）", isOn: Binding(
+                    get: { launchAtLoginEnabled },
+                    set: { setLaunchAtLogin($0) }
+                ))
+
+                if let msg = launchAtLoginMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    Button("詳細・30日グラフ・掃除履歴を開く…") {
+                        onOpenCacheWatchDetail(.trend)
+                    }
+                    .controlSize(.small)
+
+                    Button("フルディスクアクセス説明") {
+                        onOpenCacheWatchDetail(.permissions)
+                    }
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    Button("今すぐスキャン") {
+                        Task { await cacheWatchStore.scanNow(force: true) }
+                    }
+                    .controlSize(.small)
+                    .disabled(cacheWatchStore.isScanning)
                 }
             }
 
@@ -322,6 +451,7 @@ private struct CoreSettingsView: View {
                     permissionSettingsButton("オートメーション", anchor: "Privacy_Automation")
                     permissionSettingsButton("マイク", anchor: "Privacy_Microphone")
                     permissionSettingsButton("音声認識", anchor: "Privacy_SpeechRecognition")
+                    permissionSettingsButton("FDA", anchor: "Privacy_AllFiles")
                 }
             }
 
@@ -368,13 +498,47 @@ private struct CoreSettingsView: View {
             }
 
             Section("プライバシー・権限") {
-                Text("起動直後の外部通信および権限リクエストは行いません。クリップボード・画面領域キャプチャ・カレンダー・マイク・音声認識・オートメーションは、各機能を使用するときだけ個別に確認します。")
+                Text("起動直後の外部通信および権限リクエストは行いません。クリップボード・画面領域キャプチャ・カレンダー・マイク・音声認識・オートメーション・通知は、各機能を使用するときだけ個別に確認します。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 680)
+        .frame(width: 580, height: 700)
+        .onAppear {
+            syncLaunchAtLoginState()
+            Task { await cacheWatchStore.refreshNotificationStatus() }
+        }
+    }
+
+    private func syncLaunchAtLoginState() {
+        guard Bundle.main.bundleURL.pathExtension == "app" else {
+            launchAtLoginEnabled = false
+            launchAtLoginMessage = "ログイン時起動は .app バンドル起動時のみ有効です。"
+            return
+        }
+        launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+        launchAtLoginMessage = nil
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        guard Bundle.main.bundleURL.pathExtension == "app" else {
+            launchAtLoginEnabled = false
+            launchAtLoginMessage = "ログイン時起動は .app バンドル起動時のみ有効です。"
+            return
+        }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+            launchAtLoginMessage = nil
+        } catch {
+            launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+            launchAtLoginMessage = "変更に失敗しました: \(error.localizedDescription)"
+        }
     }
 
     private func permissionSettingsButton(_ title: String, anchor: String) -> some View {

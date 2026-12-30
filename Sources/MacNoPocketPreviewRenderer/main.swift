@@ -546,7 +546,63 @@ private enum PreviewRenderer {
             )
         }
 
-        print("All 25 preview PNGs rendered successfully.")
+        // 18 / 18b: CacheWatch in-notch overview & opaque clean-preview overlay
+        try renderTabScene(
+            filename: "18_cache_watch.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs + [.cacheWatch],
+            selectedTab: .cacheWatch,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-18-cache",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "18 キャッシュ見張り番（空き 248 GB / 512 GB・安全/注意/表示のみ）",
+            cacheWatchInitialMode: .overview
+        )
+
+        try renderTabScene(
+            filename: "18b_cache_watch_clean_preview.png",
+            geometry: notchedGeo,
+            canvasSize: expandedCanvasSize,
+            backdrop: notchedBackdrop,
+            visibleTabs: PocketTab.defaultVisibleTabs + [.cacheWatch],
+            selectedTab: .cacheWatch,
+            isPinned: false,
+            increaseContrast: false,
+            scale: 2.0,
+            fixturesRoot: fixturesRoot,
+            storageName: "storage-18b-cache-clean",
+            sampleFiles: sampleFiles,
+            thumbImages: thumbImages,
+            clipboardThumbData: screenshotThumbData,
+            albumArtPNG: wideAlbumArtPNG,
+            outputDir: outputDir,
+            badge: "18b キャッシュ見張り番 掃除プレビュー（起動中除外・直近7日保護・不透明背景）",
+            cacheWatchInitialMode: .cleanPreview
+        )
+
+        // 18c: Standalone CacheWatchDetailView (30-day stacked bar chart & summary)
+        let detailState = PocketShellState(geometry: notchedGeo, visibleTabs: PocketTab.defaultVisibleTabs + [.cacheWatch])
+        let detailLive = makeSampleLiveCoordinator(shellState: detailState, albumArtPNG: wideAlbumArtPNG)
+        let detailWindowSize = CGSize(width: 720, height: 600)
+        try renderPNG(
+            CacheWatchDetailView(store: detailLive.cacheWatch, initialTab: .trend)
+                .frame(width: detailWindowSize.width, height: detailWindowSize.height)
+                .background(Color(nsColor: .windowBackgroundColor)),
+            size: detailWindowSize,
+            scale: 2.0,
+            to: outputDir.appendingPathComponent("18c_cache_watch_detail_window.png")
+        )
+
+        print("All 28 preview PNGs rendered successfully.")
     }
 
     private enum ClipboardPreviewMode {
@@ -580,7 +636,8 @@ private enum PreviewRenderer {
         populateShelf: Bool = true,
         populatePDF: Bool = true,
         populateImages: Bool = true,
-        clipboardPreviewMode: ClipboardPreviewMode = .none
+        clipboardPreviewMode: ClipboardPreviewMode = .none,
+        cacheWatchInitialMode: CacheWatchModuleView.InitialPreviewMode = .overview
     ) throws {
         let state = PocketShellState(geometry: geometry, visibleTabs: visibleTabs)
         state.selectedTab = selectedTab
@@ -637,7 +694,8 @@ private enum PreviewRenderer {
             shellState: state,
             increaseContrast: increaseContrast,
             snippetsInitiallyEditing: snippetsInitiallyEditing,
-            clipboardPreviewEntryID: previewEntryID
+            clipboardPreviewEntryID: previewEntryID,
+            cacheWatchInitialMode: cacheWatchInitialMode
         )
 
         try renderPNG(
@@ -815,7 +873,8 @@ private enum PreviewRenderer {
         let live = LiveSystemCoordinator(
             shellState: shellState,
             haptics: HapticsService(isEnabled: false),
-            autoStartDevSocket: false
+            autoStartDevSocket: false,
+            autoStartCacheWatch: false
         )
 
         let sampleDevices: [AudioOutputDeviceInfo] = [
@@ -976,6 +1035,151 @@ private enum PreviewRenderer {
         live.voice.translatedText = "The Dynamic Island design review will start at 10:00 AM tomorrow."
         live.voice.permissionState = .ready
 
+        let byID = Dictionary(uniqueKeysWithValues: CacheCategoryDefinition.defaultCatalog.map { ($0.id, $0) })
+        let staleDate = now.addingTimeInterval(-14 * 86_400)
+        let recentDate = now.addingTimeInterval(-2 * 86_400)
+        let gb: Int64 = 1_000_000_000
+        var cwResults: [CacheCategoryScanResult] = []
+        if let def = byID["davinci_resolve_cache"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 18_400_000_000,
+                    resolvedPaths: ["~/Movies/CacheClip"],
+                    lastModified: recentDate,
+                    cleanableEntries: [
+                        CacheCleanableEntry(url: URL(fileURLWithPath: "/tmp/davinci/clip1"), sizeBytes: 18_400_000_000, lastModified: staleDate, isRecentProtected: false)
+                    ],
+                    runningAppBlockingName: "DaVinci Resolve"
+                )
+            )
+        }
+        if let def = byID["xcode_derived_data"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 9_200_000_000,
+                    resolvedPaths: ["~/Library/Developer/Xcode/DerivedData"],
+                    lastModified: staleDate,
+                    cleanableEntries: [
+                        CacheCleanableEntry(url: URL(fileURLWithPath: "/tmp/xcode/MacNoPocket-abc"), sizeBytes: 5_800_000_000, lastModified: staleDate, isRecentProtected: false),
+                        CacheCleanableEntry(url: URL(fileURLWithPath: "/tmp/xcode/LegacyApp-xyz"), sizeBytes: 3_400_000_000, lastModified: staleDate, isRecentProtected: false)
+                    ]
+                )
+            )
+        }
+        if let def = byID["adobe_media_cache"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 6_100_000_000,
+                    resolvedPaths: ["~/Library/Application Support/Adobe/Common/Media Cache Files"],
+                    lastModified: recentDate,
+                    cleanableEntries: [
+                        CacheCleanableEntry(url: URL(fileURLWithPath: "/tmp/adobe/old_proj"), sizeBytes: 4_900_000_000, lastModified: staleDate, isRecentProtected: false),
+                        CacheCleanableEntry(url: URL(fileURLWithPath: "/tmp/adobe/active_proj"), sizeBytes: 1_200_000_000, lastModified: recentDate, isRecentProtected: true)
+                    ]
+                )
+            )
+        }
+        if let def = byID["blender_temp"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 2_300_000_000,
+                    resolvedPaths: ["~/Library/Caches/Blender"],
+                    lastModified: staleDate,
+                    cleanableEntries: []
+                )
+            )
+        }
+        if let def = byID["browser_cache"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 1_800_000_000,
+                    resolvedPaths: ["~/Library/Caches/Google/Chrome"],
+                    lastModified: recentDate,
+                    cleanableEntries: []
+                )
+            )
+        }
+        if let def = byID["ios_backups"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 42_000_000_000,
+                    resolvedPaths: ["~/Library/Application Support/MobileSync/Backup"],
+                    lastModified: now.addingTimeInterval(-5 * 86_400),
+                    cleanableEntries: [],
+                    detailNote: def.displayOnlyGuidance
+                )
+            )
+        }
+        if let def = byID["homebrew_cache"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 60_000_000,
+                    resolvedPaths: ["~/Library/Caches/Homebrew"],
+                    lastModified: staleDate,
+                    cleanableEntries: []
+                )
+            )
+        }
+        if let def = byID["gradle_cache"] {
+            cwResults.append(
+                CacheCategoryScanResult(
+                    definition: def,
+                    totalBytes: 30_000_000,
+                    resolvedPaths: ["~/.gradle/caches"],
+                    lastModified: staleDate,
+                    cleanableEntries: []
+                )
+            )
+        }
+
+        let currentSafeBytes: Int64 = 33_790_000_000
+        let currentCautionBytes: Int64 = 4_100_000_000
+        let currentProtectedBytes: Int64 = 42_000_000_000
+        var snapshots: [CacheDailySnapshot] = []
+        for dayOffset in (0..<30).reversed() {
+            let d = now.addingTimeInterval(-Double(dayOffset) * 86_400)
+            let safeB: Int64
+            if dayOffset == 7 {
+                safeB = currentSafeBytes - 3_200_000_000
+            } else {
+                let ramp = Double(29 - dayOffset) / 29.0
+                safeB = Int64(24_000_000_000 + ramp * Double(currentSafeBytes - 24_000_000_000) + Double((dayOffset % 4) * 350_000_000))
+            }
+            let effectiveSafe = (dayOffset == 0) ? currentSafeBytes : safeB
+            let effectiveCaution = (dayOffset == 0) ? currentCautionBytes : Int64(3_500_000_000 + Int64((29 - dayOffset) * 20_000_000))
+            let effectiveFree = (dayOffset == 0) ? 248 * gb : (256 * gb - Int64(29 - dayOffset) * 280_000_000)
+            snapshots.append(
+                CacheDailySnapshot(
+                    date: d,
+                    freeBytes: effectiveFree,
+                    totalBytes: 512 * gb,
+                    safeCacheBytes: effectiveSafe,
+                    cautionCacheBytes: effectiveCaution,
+                    protectedCacheBytes: currentProtectedBytes
+                )
+            )
+        }
+        let prevMonth = calendar.date(byAdding: .month, value: -1, to: now) ?? now
+        let history: [CacheCleanupRecord] = [
+            CacheCleanupRecord(date: prevMonth, categoryNames: ["DaVinci Resolve キャッシュ", "Xcode DerivedData"], freedBytes: 32_000_000_000, itemCount: 14),
+            CacheCleanupRecord(date: now.addingTimeInterval(-6 * 86_400), categoryNames: ["Adobe Media Cache"], freedBytes: 6_400_000_000, itemCount: 8)
+        ]
+
+        live.cacheWatch.loadPreviewState(
+            volume: VolumeCapacityInfo(totalBytes: 512 * gb, availableImportantBytes: 248 * gb, availableStandardBytes: 236 * gb, measuredAt: now),
+            results: cwResults,
+            snapshots: snapshots,
+            history: history,
+            fullDiskAccessState: .granted
+        )
+
         return live
     }
 
@@ -1101,7 +1305,8 @@ private enum PreviewRenderer {
         shellState: PocketShellState,
         increaseContrast: Bool,
         snippetsInitiallyEditing: Bool,
-        clipboardPreviewEntryID: UUID? = nil
+        clipboardPreviewEntryID: UUID? = nil,
+        cacheWatchInitialMode: CacheWatchModuleView.InitialPreviewMode = .overview
     ) -> PocketModuleSlots {
         PocketModuleSlots(
             contentForTab: { tab in
@@ -1227,6 +1432,18 @@ private enum PreviewRenderer {
                             store: liveSystem.weather,
                             shellState: shellState,
                             increaseContrast: increaseContrast,
+                            onFeedback: {}
+                        )
+                    )
+                case .cacheWatch:
+                    return AnyView(
+                        CacheWatchModuleView(
+                            store: liveSystem.cacheWatch,
+                            shellState: shellState,
+                            increaseContrast: increaseContrast,
+                            initialMode: cacheWatchInitialMode,
+                            onOpenDetail: {},
+                            onOpenFDA: {},
                             onFeedback: {}
                         )
                     )

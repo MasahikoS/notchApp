@@ -66,7 +66,8 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
-                .linkedFramework("IOKit")
+                .linkedFramework("IOKit"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .executableTarget(
@@ -75,7 +76,9 @@ let package = Package(
             path: "Sources/MacNoPocket",
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("SwiftUI")
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("UserNotifications"),
+                .linkedFramework("ServiceManagement")
             ]
         ),
         .executableTarget(

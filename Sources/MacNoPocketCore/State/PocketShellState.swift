@@ -17,6 +17,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
     case system
     case voice
     case weather
+    case cacheWatch
 
     /// Default 5 tabs displayed on first launch.
     public static let defaultVisibleTabs: [PocketTab] = [
@@ -44,6 +45,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "システム"
         case .voice: return "音声・翻訳"
         case .weather: return "天気"
+        case .cacheWatch: return "キャッシュ見張り番"
         }
     }
 
@@ -63,6 +65,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "システム"
         case .voice: return "音声"
         case .weather: return "天気"
+        case .cacheWatch: return "容量"
         }
     }
 
@@ -81,6 +84,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "speaker.wave.2"
         case .voice: return "mic"
         case .weather: return "cloud.sun"
+        case .cacheWatch: return "internaldrive"
         }
     }
 
@@ -99,6 +103,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "speaker.wave.2.fill"
         case .voice: return "mic.fill"
         case .weather: return "cloud.sun.fill"
+        case .cacheWatch: return "internaldrive.fill"
         }
     }
 
@@ -117,6 +122,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         case .system: return "バッテリー・音声出力デバイス"
         case .voice: return "端末内文字起こし・ローカル翻訳"
         case .weather: return "Open-Meteo 天気表示（初期 OFF）"
+        case .cacheWatch: return "ストレージ空き容量と安全なキャッシュ掃除"
         }
     }
 
@@ -124,7 +130,7 @@ public enum PocketTab: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .shelf: return DesignTokens.shelfMint
         case .media: return DesignTokens.mediaPurple
-        case .pdfMerger, .imageConverter, .clipboard, .snippets, .ocr, .weather:
+        case .pdfMerger, .imageConverter, .clipboard, .snippets, .ocr, .weather, .cacheWatch:
             return DesignTokens.toolsCyan
         case .focus: return DesignTokens.focusAmber
         case .calendar, .devStatus, .system, .voice:

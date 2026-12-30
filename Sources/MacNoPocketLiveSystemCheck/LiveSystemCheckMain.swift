@@ -356,6 +356,242 @@ enum LiveSystemCheckMain {
         expect(lowPowerSpec.duration > normalSpec.duration, "Low Power Mode extends coalesced sleep interval")
         expect(normalSpec.tolerance >= .milliseconds(200), "Kernel timer coalescing tolerance >= 200ms")
 
+        // 8. CacheWatch scanner, safety guards, trash-only execution & persistence
+        log("STEP 8: CacheWatchScanner, safety guards & persistence")
+        let cacheWatchFailures: [String] = await {
+            var localFail: [String] = []
+            func expectCW(_ cond: @autoclosure () -> Bool, _ msg: String) {
+                if !cond() {
+                    localFail.append(msg)
+                    log("FAIL: \(msg)")
+                } else {
+                    log("PASS: \(msg)")
+                }
+            }
+
+            let fm = FileManager.default
+            let fixtureRoot = fm.temporaryDirectory
+                .appendingPathComponent("mnp-cache-check-\(UUID().uuidString.prefix(8))", isDirectory: true)
+            let storeDir = fixtureRoot.appendingPathComponent("store", isDirectory: true)
+            let safeDir = fixtureRoot.appendingPathComponent("safe_davinci", isDirectory: true)
+            let smallDir = fixtureRoot.appendingPathComponent("safe_small", isDirectory: true)
+            let cautionDir = fixtureRoot.appendingPathComponent("caution_blender", isDirectory: true)
+            let dockerDir = fixtureRoot.appendingPathComponent("caution_docker", isDirectory: true)
+            let redDir = fixtureRoot.appendingPathComponent("red_backup", isDirectory: true)
+            defer { try? fm.removeItem(at: fixtureRoot) }
+
+            for d in [storeDir, safeDir, smallDir, cautionDir, dockerDir, redDir] {
+                try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+            }
+
+            let baseNow = Date(timeIntervalSince1970: 1_767_000_000)
+            let staleDate = baseNow.addingTimeInterval(-14 * 86_400)
+            let recentDate = baseNow.addingTimeInterval(-2 * 86_400)
+
+            let staleFile = safeDir.appendingPathComponent("old_cache.bin")
+            let recentFile = safeDir.appendingPathComponent("recent_cache.bin")
+            let smallFile = smallDir.appendingPathComponent("tiny.bin")
+            let cautionFile = cautionDir.appendingPathComponent("temp.blend")
+            let dockerFile = dockerDir.appendingPathComponent("Docker.raw")
+            let redFile = redDir.appendingPathComponent("Manifest.db")
+
+            try? Data(repeating: 0x11, count: 2 * 1024 * 1024).write(to: staleFile)
+            try? Data(repeating: 0x22, count: 1 * 1024 * 1024).write(to: recentFile)
+            try? Data(repeating: 0x33, count: 512 * 1024).write(to: smallFile)
+            try? Data(repeating: 0x44, count: 1 * 1024 * 1024).write(to: cautionFile)
+            try? Data(repeating: 0x55, count: 1 * 1024 * 1024).write(to: dockerFile)
+            try? Data(repeating: 0x66, count: 1 * 1024 * 1024).write(to: redFile)
+
+            try? fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: staleFile.path)
+            try? fm.setAttributes([.modificationDate: recentDate], ofItemAtPath: recentFile.path)
+            try? fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: smallFile.path)
+            try? fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: cautionFile.path)
+            try? fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: dockerFile.path)
+            try? fm.setAttributes([.modificationDate: staleDate], ofItemAtPath: redFile.path)
+
+            let testCatalog: [CacheCategoryDefinition] = [
+                CacheCategoryDefinition(
+                    id: "test_davinci",
+                    name: "DaVinci Resolve キャッシュ",
+                    safetyLevel: .safe,
+                    candidatePaths: [safeDir.path],
+                    runningAppBundlePrefixes: ["com.blackmagic-design.DaVinciResolve"],
+                    runningAppDisplayName: "DaVinci Resolve"
+                ),
+                CacheCategoryDefinition(
+                    id: "test_small",
+                    name: "小さいキャッシュ",
+                    safetyLevel: .safe,
+                    candidatePaths: [smallDir.path]
+                ),
+                CacheCategoryDefinition(
+                    id: "test_blender",
+                    name: "Blender 一時ファイル",
+                    safetyLevel: .caution,
+                    candidatePaths: [cautionDir.path]
+                ),
+                CacheCategoryDefinition(
+                    id: "test_docker",
+                    name: "Docker VM",
+                    safetyLevel: .caution,
+                    candidatePaths: [dockerDir.path],
+                    isDisplayOnly: true
+                ),
+                CacheCategoryDefinition(
+                    id: "test_red",
+                    name: "iPhone バックアップ",
+                    safetyLevel: .protected,
+                    candidatePaths: [redDir.path],
+                    isDisplayOnly: true
+                )
+            ]
+
+            // 8a. Running app excludes DaVinci Resolve
+            let runningResults = CacheScanner.scanAllCategories(
+                catalog: testCatalog,
+                runningApps: [CacheScanner.RunningAppInfo(bundleIdentifier: "com.blackmagic-design.DaVinciResolve", localizedName: "DaVinci Resolve")],
+                recentExclusionDays: 7,
+                includeTimeMachine: false,
+                now: baseNow
+            )
+            let runningSettings = CacheWatchSettings(recentExclusionDays: 7)
+            let runningPlan = CacheScanner.buildCleanPlan(results: runningResults, settings: runningSettings)
+            let davinciRunningItem = runningPlan.items.first(where: { $0.id == "test_davinci" })
+            expectCW(
+                davinciRunningItem?.isSelected == false && davinciRunningItem?.exclusionReason == "DaVinci Resolve が起動中のため除外",
+                "Running DaVinci Resolve excludes its cache with exact reason"
+            )
+            expectCW(
+                !runningPlan.items.contains(where: { $0.id == "test_red" }),
+                "Protected (red) category never enters CacheCleanPlan"
+            )
+            expectCW(
+                !runningPlan.items.contains(where: { $0.id == "test_docker" }),
+                "Display-only Docker category never enters CacheCleanPlan"
+            )
+            expectCW(
+                !runningPlan.items.contains(where: { $0.id == "test_blender" }),
+                "Caution (yellow) category is excluded by default"
+            )
+
+            // 8b. Idle apps: only stale entry staged, recent entry protected
+            let idleResults = CacheScanner.scanAllCategories(
+                catalog: testCatalog,
+                runningApps: [],
+                recentExclusionDays: 7,
+                includeTimeMachine: false,
+                now: baseNow
+            )
+            let idlePlan = CacheScanner.buildCleanPlan(results: idleResults, settings: runningSettings)
+            let davinciIdleItem = idlePlan.items.first(where: { $0.id == "test_davinci" })
+            expectCW(
+                davinciIdleItem?.isSelected == true
+                    && davinciIdleItem?.targetEntries.map(\.url.lastPathComponent) == ["old_cache.bin"]
+                    && davinciIdleItem?.recentProtectedCount == 1,
+                "7-day recent rule stages only old_cache.bin and protects recent_cache.bin"
+            )
+
+            // 8c. Direct injection of red entry into executeCleanPlan must be refused
+            let forgedPlan = CacheCleanPlan(items: [
+                CacheCleanPlanItem(
+                    id: "test_red",
+                    categoryName: "iPhone バックアップ",
+                    safetyLevel: .protected,
+                    targetEntries: [CacheCleanableEntry(url: redFile, sizeBytes: 1024, lastModified: staleDate, isRecentProtected: false)],
+                    reclaimableBytes: 1024,
+                    isSelected: true
+                ),
+                davinciIdleItem!
+            ])
+            var trashedNames: [String] = []
+            let report = CacheScanner.executeCleanPlan(
+                forgedPlan,
+                catalog: testCatalog,
+                trashHandler: { url in
+                    trashedNames.append(url.lastPathComponent)
+                },
+                now: baseNow
+            )
+            expectCW(
+                trashedNames == ["old_cache.bin"] && report.trashedItemCount == 1,
+                "executeCleanPlan trashes ONLY old_cache.bin and refuses protected red item (trashed=\(trashedNames))"
+            )
+            expectCW(
+                !report.skippedErrors.isEmpty,
+                "executeCleanPlan records skip error for refused protected category"
+            )
+
+            // 8d. CacheWatchStore aggregations (sub-0.1 GB その他, 7-day delta, monthly history persistence)
+            let cwSuite = "MacNoPocketLiveSystemCheck.CacheWatch.\(UUID().uuidString)"
+            let cwDefaults = UserDefaults(suiteName: cwSuite) ?? .standard
+            let mainFailures: [String] = await MainActor.run {
+                var localMainFail: [String] = []
+                func expectMain(_ cond: @autoclosure () -> Bool, _ msg: String) {
+                    if !cond() {
+                        localMainFail.append(msg)
+                        log("FAIL: \(msg)")
+                    } else {
+                        log("PASS: \(msg)")
+                    }
+                }
+
+                let store = CacheWatchStore(
+                    defaults: cwDefaults,
+                    baseDirectory: storeDir,
+                    catalog: testCatalog,
+                    autoScanOnInit: false,
+                    includeTimeMachine: false,
+                    nowProvider: { baseNow }
+                )
+                let fakeResults = [
+                    CacheCategoryScanResult(definition: testCatalog[0], totalBytes: 18_400_000_000, resolvedPaths: [safeDir.path], lastModified: staleDate, cleanableEntries: []),
+                    CacheCategoryScanResult(definition: testCatalog[1], totalBytes: 60_000_000, resolvedPaths: [smallDir.path], lastModified: staleDate, cleanableEntries: [])
+                ]
+                let prevMonthDate = Calendar.current.date(byAdding: .month, value: -1, to: baseNow) ?? baseNow
+                let snapshots = [
+                    CacheDailySnapshot(date: baseNow.addingTimeInterval(-7 * 86_400), freeBytes: 251_000_000_000, totalBytes: 512_000_000_000, safeCacheBytes: 15_000_000_000, cautionCacheBytes: 0, protectedCacheBytes: 0),
+                    CacheDailySnapshot(date: baseNow, freeBytes: 248_000_000_000, totalBytes: 512_000_000_000, safeCacheBytes: 18_200_000_000, cautionCacheBytes: 0, protectedCacheBytes: 0)
+                ]
+                let history = [
+                    CacheCleanupRecord(date: prevMonthDate, categoryNames: ["Xcode DerivedData"], freedBytes: 32_000_000_000, itemCount: 4)
+                ]
+                store.loadPreviewState(
+                    volume: VolumeCapacityInfo(totalBytes: 512_000_000_000, availableImportantBytes: 248_000_000_000, availableStandardBytes: 240_000_000_000, measuredAt: baseNow),
+                    results: fakeResults,
+                    snapshots: snapshots,
+                    history: history
+                )
+                expectMain(
+                    store.primaryDisplayRows.count == 1 && store.otherBucketResults.count == 1 && store.otherBucketBytes == 60_000_000,
+                    "Categories under 0.1 GB aggregate into その他 bucket"
+                )
+                expectMain(
+                    store.weeklyDeltaBytes == 3_200_000_000 && store.weeklyDeltaLabel.contains("+3.2 GB"),
+                    "Weekly delta computes +3.2 GB accurately (got \(store.weeklyDeltaLabel))"
+                )
+                expectMain(
+                    store.monthlyCleanupSummary.contains("32.0 GB"),
+                    "Monthly cleanup summary reports last month 32.0 GB (got \(store.monthlyCleanupSummary))"
+                )
+                // Verify yellow opt-in cannot enable display-only Docker
+                store.setYellowCleanEnabled("test_docker", enabled: true)
+                expectMain(
+                    !store.settings.yellowCleanEnabledCategoryIDs.contains("test_docker"),
+                    "Display-only Docker cannot be opted in for cleanup"
+                )
+                store.setYellowCleanEnabled("test_blender", enabled: true)
+                expectMain(
+                    store.settings.yellowCleanEnabledCategoryIDs.contains("test_blender"),
+                    "Cleanable yellow category can be opted in explicitly"
+                )
+                return localMainFail
+            }
+            localFail.append(contentsOf: mainFailures)
+            UserDefaults.standard.removePersistentDomain(forName: cwSuite)
+            return localFail
+        }()
+        failures.append(contentsOf: cacheWatchFailures)
+
         if failures.isEmpty {
             log("All MacNoPocketLiveSystemCheck assertions passed.")
             return 0

@@ -215,8 +215,11 @@ private func runChecks() {
         if f != expectedFixedFrame { allSizesIdentical = false }
         if f.maxY != primaryGeo.screenFrame.maxY { allTopAnchored = false }
     }
-    expect(allSizesIdentical, "All 13 tabs share the exact same unified fixed panel frame")
+    expect(allSizesIdentical, "All \(PocketTab.allCases.count) tabs share the exact same unified fixed panel frame")
     expect(allTopAnchored, "All expanded panels remain anchored flush to top bezel")
+    expect(PocketTab.cacheWatch.shortTitle == "容量", "cacheWatch shortTitle is 容量")
+    expect(PocketTab.cacheWatch.systemImage == "internaldrive", "cacheWatch icon is internaldrive")
+    expect(PocketTab.cacheWatch.selectedSystemImage == "internaldrive.fill", "cacheWatch selected icon is internaldrive.fill")
 
     // 6c. CorePreferences default 5 tabs, hover dwell (0.06..0.10s), persistence, disable guard, reorder & reset
     let prefSuite = "MacNoPocketCoreCheck.Prefs.\(UUID().uuidString)"
@@ -225,11 +228,13 @@ private func runChecks() {
     expect(testPrefs.hoverOpenDelay >= 0.06 && testPrefs.hoverOpenDelay <= 0.10, "Default hoverOpenDelay in 0.06..0.10s (got \(testPrefs.hoverOpenDelay))")
     let expectedDefaults: [PocketTab] = [.shelf, .media, .pdfMerger, .imageConverter, .clipboard]
     expect(testPrefs.visibleTabs == expectedDefaults, "Default visibleTabs strictly equals the 5 core tabs")
+    expect(!testPrefs.isTabEnabled(.cacheWatch), "cacheWatch is OFF by default in Dynamic Island tab bar")
+    testPrefs.setTab(.cacheWatch, enabled: true)
     testPrefs.setTab(.snippets, enabled: true)
-    expect(testPrefs.isTabEnabled(.snippets) && testPrefs.visibleTabs.count == 6, "Enabling Snippets adds it to visibleTabs")
+    expect(testPrefs.isTabEnabled(.snippets) && testPrefs.isTabEnabled(.cacheWatch) && testPrefs.visibleTabs.count == 7, "Enabling Snippets and CacheWatch adds them to visibleTabs")
     testPrefs.moveTab(.snippets, direction: -1)
     let reloadedPrefs = CorePreferences(defaults: testDefaults)
-    expect(reloadedPrefs.isTabEnabled(.snippets) && reloadedPrefs.orderedTabs == testPrefs.orderedTabs, "Tab visibility & order persist across reload")
+    expect(reloadedPrefs.isTabEnabled(.snippets) && reloadedPrefs.isTabEnabled(.cacheWatch) && reloadedPrefs.orderedTabs == testPrefs.orderedTabs, "Tab visibility & order persist across reload")
     for tab in PocketTab.allCases {
         reloadedPrefs.setTab(tab, enabled: false)
     }

@@ -16,6 +16,7 @@ public final class LiveSystemCoordinator {
     public let systemStatus: SystemStatusStore
     public let voice: VoiceStore
     public let weather: WeatherStore
+    public let cacheWatch: CacheWatchStore
 
     private let shellState: PocketShellState
     private let haptics: HapticsService
@@ -24,7 +25,8 @@ public final class LiveSystemCoordinator {
         shellState: PocketShellState,
         haptics: HapticsService,
         devStatusDirectory: URL? = nil,
-        autoStartDevSocket: Bool = true
+        autoStartDevSocket: Bool = true,
+        autoStartCacheWatch: Bool = true
     ) {
         self.shellState = shellState
         self.haptics = haptics
@@ -35,6 +37,7 @@ public final class LiveSystemCoordinator {
         self.systemStatus = SystemStatusStore()
         self.voice = VoiceStore()
         self.weather = WeatherStore()
+        self.cacheWatch = CacheWatchStore(autoScanOnInit: autoStartCacheWatch)
     }
 
     public func triggerFeedback() {
@@ -64,6 +67,7 @@ public final class LiveSystemCoordinator {
 
     public func shutdown() {
         devStatus.stopListening()
+        cacheWatch.stopTimers()
         media.setPanelVisible(false, selectedTab: shellState.selectedTab)
         if voice.isRecording {
             voice.stopRecording()
@@ -84,6 +88,11 @@ public final class LiveSystemCoordinator {
         case .weather:
             if weather.settings.canFetch {
                 Task { await weather.refreshIfNeeded(force: false) }
+            }
+        case .cacheWatch:
+            cacheWatch.refreshVolumeOnly()
+            if cacheWatch.lastScanDate == nil && !cacheWatch.isScanning {
+                Task { await cacheWatch.scanNow(force: false) }
             }
         default:
             break
