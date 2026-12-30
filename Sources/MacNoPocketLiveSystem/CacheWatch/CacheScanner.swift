@@ -293,9 +293,12 @@ public enum CacheScanner {
             let recentBytes = recentEntries.reduce(Int64(0)) { $0 + $1.sizeBytes }
 
             if staleEntries.isEmpty {
-                let reason = settings.recentExclusionDays > 0
-                    ? "直近 \(settings.recentExclusionDays) 日以内に更新されたため除外"
-                    : "掃除可能なキャッシュがありません"
+                let reason: String
+                if !recentEntries.isEmpty && settings.recentExclusionDays > 0 {
+                    reason = "直近 \(settings.recentExclusionDays) 日以内に更新されたため除外"
+                } else {
+                    reason = "掃除可能な個別項目がありません"
+                }
                 items.append(
                     CacheCleanPlanItem(
                         id: def.id,
@@ -328,7 +331,14 @@ public enum CacheScanner {
             )
         }
 
-        return CacheCleanPlan(items: items)
+        // Present eligible (cleanable) items first, then excluded items explaining why.
+        let ordered = items.sorted { lhs, rhs in
+            if lhs.isEligible != rhs.isEligible {
+                return lhs.isEligible && !rhs.isEligible
+            }
+            return lhs.reclaimableBytes > rhs.reclaimableBytes
+        }
+        return CacheCleanPlan(items: ordered)
     }
 
     /// Executes a user-confirmed cleanup plan by moving eligible entries to Trash ONLY.

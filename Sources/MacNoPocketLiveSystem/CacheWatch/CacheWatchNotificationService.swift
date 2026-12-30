@@ -27,8 +27,12 @@ public final class CacheWatchNotificationService: NSObject, UNUserNotificationCe
         guard Self.isNotificationCenterAvailable else {
             return "未利用（CLI / 非バンドル実行）"
         }
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        switch settings.authorizationStatus {
+        let status: UNAuthorizationStatus = await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                continuation.resume(returning: settings.authorizationStatus)
+            }
+        }
+        switch status {
         case .notDetermined: return "未確認"
         case .denied: return "拒否されています"
         case .authorized: return "許可済み"
